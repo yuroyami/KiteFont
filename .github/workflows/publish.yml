@@ -1,0 +1,78 @@
+name: Publish
+
+# Builds, checks, signs and uploads KiteFont to Maven Central. It runs when a GitHub release is published.
+# Started by hand, it does everything except the upload. Central publishes the files after its own checks.
+#
+# Repository secrets: MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD (a Central Portal token),
+# SIGNING_KEY (an ASCII-armoured GPG private key) and SIGNING_KEY_PASSWORD.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KOTLIN_CLI_NO_WELCOME_BANNER: 1
+
+jobs:
+  publish:
+    name: Publish to Maven Central
+    # Only a Mac builds every target.
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the Android SDK platform
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
+
+      - name: Check that the tag names the version
+        if: ${{ github.event_name == 'release' }}
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(awk '/^  publishing:/ { found = 1 } found && /^    version:/ { print $2; exit }' library.module-template.yaml)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::the release tag $TAG does not name version $version of library.module-template.yaml"
+            exit 1
+          fi
+
+      - name: Test
+        run: ./kotlin test -p jvm -m kitefont
+
+      # The toolchain starts one 3 GB compiler for each native task with no limit, so each call compiles one platform.
+      - name: Compile every platform, one at a time
+        run: |
+          tasks=$(./kotlin show tasks | sed -nE "s/^task (:kitefont:compile([A-Za-z0-9]+Release|Js|WasmJs|WasmWasi))( .*)?$/\1/p" | grep -vE 'Test|AndroidRelease$')
+          test -n "$tasks"
+          for task in $tasks; do
+            echo "::group::$task"
+            ./kotlin task "$task"
+            echo "::endgroup::"
+          done
+          ./kotlin build -p jvm -p android -m kitefont
+
+      - name: Check the public API against the dumps
+        run: |
+          ./kotlin check abi
+          ./kotlin check klibAbi
+
+      - name: Build and sign into Maven Local
+        env:
+          KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./kotlin publish mavenLocal -m kitefont
+
+      - name: Upload to Maven Central
+        if: ${{ github.event_name == 'release' }}
+        env:
+          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./kotlin publish mavenCentral -m kitefont

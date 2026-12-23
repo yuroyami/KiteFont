@@ -1,0 +1,8 @@
+[versions]
+# The Kotlin version is in library.module-template.yaml.
+
+# Paths and matrices for glyph outlines.
+kitecanvas = "0.3.0"
+
+[libraries]
+kitecanvas-vector = { module = "io.github.yuroyami:kitecanvas-vector", version.ref = "kitecanvas" }

@@ -1,0 +1,8 @@
+modules:
+  - build-plugins/abi-check
+  - build-plugins/dokka
+  - kitefont
+
+plugins:
+  - //build-plugins/abi-check
+  - //build-plugins/dokka

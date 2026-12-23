@@ -1,0 +1,47 @@
+# Contributing to KiteFont
+
+KiteFont is a font library for Kotlin Multiplatform. This file holds the rules for a change and the commands to run before a commit.
+
+## The gate
+
+Every change must pass these commands:
+
+```sh
+./kotlin build -p jvm
+./kotlin test -p jvm
+./kotlin check abi
+```
+
+A Kotlin/Native build starts one compiler process for each target, and each process can use 3 GB of memory. Build only the platforms that your change touches, one module and one platform for each call:
+
+```sh
+./kotlin task :kitefont:compileMacosArm64Release
+```
+
+## Public API
+
+Every module uses the explicit API mode of Kotlin, so each public declaration states its visibility and its type.
+
+The committed dumps in `<module>/api` record the public API. `./kotlin check abi` fails when the code and the JVM dump differ.
+
+1. Change the public declaration.
+2. Run `./kotlin do updateAbi`.
+3. Commit the changed dump with the code.
+
+The klib dump covers the native and web platforms. Compile each platform first, then run `./kotlin do updateKlibAbi` and `./kotlin check klibAbi`.
+
+## Versions
+
+- Kotlin: `settings.kotlin.version` in `library.module-template.yaml` and in each `build-plugins/*/module.yaml`.
+- Kotlin Toolchain: `kotlin_cli_version` in the `kotlin` script. Change it with `./kotlin update`.
+- Libraries: `libs.versions.toml`.
+
+## Commits
+
+- Write the commit message in lower case.
+- A commit that solves an issue ends with a `Closes #N` line, one line for each issue.
+- Work on `main`.
+
+## Plans
+
+Plans, audits and task lists live in the [issues](https://github.com/yuroyami/KiteFont/issues), not in files.

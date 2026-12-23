@@ -1,0 +1,550 @@
+// Klib ABI Dump
+// Targets: [androidNativeArm32, androidNativeArm64, androidNativeX64, androidNativeX86, iosArm64, iosSimulatorArm64, iosX64, js, linuxArm64, linuxX64, macosArm64, mingwX64, tvosArm64, tvosSimulatorArm64, wasmJs, wasmWasi, watchosArm64, watchosDeviceArm64, watchosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.yuroyami:kitefont>
+final class io.github.yuroyami.kitefont/CffFont { // io.github.yuroyami.kitefont/CffFont|null[0]
+    final val name // io.github.yuroyami.kitefont/CffFont.name|{}name[0]
+        final fun <get-name>(): kotlin/String // io.github.yuroyami.kitefont/CffFont.name.<get-name>|<get-name>(){}[0]
+    final val numGlyphs // io.github.yuroyami.kitefont/CffFont.numGlyphs|{}numGlyphs[0]
+        final fun <get-numGlyphs>(): kotlin/Int // io.github.yuroyami.kitefont/CffFont.numGlyphs.<get-numGlyphs>|<get-numGlyphs>(){}[0]
+
+    final fun glyphIdForCodePoint(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/CffFont.glyphIdForCodePoint|glyphIdForCodePoint(kotlin.Int){}[0]
+    final fun glyphIdForName(kotlin/String): kotlin/Int // io.github.yuroyami.kitefont/CffFont.glyphIdForName|glyphIdForName(kotlin.String){}[0]
+    final fun outline(kotlin/Int): io.github.yuroyami.kitecanvas.vector/KitePath? // io.github.yuroyami.kitefont/CffFont.outline|outline(kotlin.Int){}[0]
+
+    final object Companion { // io.github.yuroyami.kitefont/CffFont.Companion|null[0]
+        final fun parse(kotlin/ByteArray): io.github.yuroyami.kitefont/CffFont // io.github.yuroyami.kitefont/CffFont.Companion.parse|parse(kotlin.ByteArray){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/Contour { // io.github.yuroyami.kitefont/Contour|null[0]
+    constructor <init>(kotlin.collections/List<io.github.yuroyami.kitefont/GlyphPoint>) // io.github.yuroyami.kitefont/Contour.<init>|<init>(kotlin.collections.List<io.github.yuroyami.kitefont.GlyphPoint>){}[0]
+
+    final val points // io.github.yuroyami.kitefont/Contour.points|{}points[0]
+        final fun <get-points>(): kotlin.collections/List<io.github.yuroyami.kitefont/GlyphPoint> // io.github.yuroyami.kitefont/Contour.points.<get-points>|<get-points>(){}[0]
+
+    final fun component1(): kotlin.collections/List<io.github.yuroyami.kitefont/GlyphPoint> // io.github.yuroyami.kitefont/Contour.component1|component1(){}[0]
+    final fun copy(kotlin.collections/List<io.github.yuroyami.kitefont/GlyphPoint> = ...): io.github.yuroyami.kitefont/Contour // io.github.yuroyami.kitefont/Contour.copy|copy(kotlin.collections.List<io.github.yuroyami.kitefont.GlyphPoint>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/Contour.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/Contour.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/Contour.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/FontFormatException : kotlin/IllegalArgumentException { // io.github.yuroyami.kitefont/FontFormatException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // io.github.yuroyami.kitefont/FontFormatException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class io.github.yuroyami.kitefont/GlyphBbox { // io.github.yuroyami.kitefont/GlyphBbox|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int) // io.github.yuroyami.kitefont/GlyphBbox.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val xMax // io.github.yuroyami.kitefont/GlyphBbox.xMax|{}xMax[0]
+        final fun <get-xMax>(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.xMax.<get-xMax>|<get-xMax>(){}[0]
+    final val xMin // io.github.yuroyami.kitefont/GlyphBbox.xMin|{}xMin[0]
+        final fun <get-xMin>(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.xMin.<get-xMin>|<get-xMin>(){}[0]
+    final val yMax // io.github.yuroyami.kitefont/GlyphBbox.yMax|{}yMax[0]
+        final fun <get-yMax>(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.yMax.<get-yMax>|<get-yMax>(){}[0]
+    final val yMin // io.github.yuroyami.kitefont/GlyphBbox.yMin|{}yMin[0]
+        final fun <get-yMin>(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.yMin.<get-yMin>|<get-yMin>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.component4|component4(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitefont/GlyphBbox // io.github.yuroyami.kitefont/GlyphBbox.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/GlyphBbox.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/GlyphBbox.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/GlyphBbox.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/GlyphOutline { // io.github.yuroyami.kitefont/GlyphOutline|null[0]
+    constructor <init>(kotlin.collections/List<io.github.yuroyami.kitefont/Contour>, io.github.yuroyami.kitefont/GlyphBbox) // io.github.yuroyami.kitefont/GlyphOutline.<init>|<init>(kotlin.collections.List<io.github.yuroyami.kitefont.Contour>;io.github.yuroyami.kitefont.GlyphBbox){}[0]
+
+    final val bbox // io.github.yuroyami.kitefont/GlyphOutline.bbox|{}bbox[0]
+        final fun <get-bbox>(): io.github.yuroyami.kitefont/GlyphBbox // io.github.yuroyami.kitefont/GlyphOutline.bbox.<get-bbox>|<get-bbox>(){}[0]
+    final val contours // io.github.yuroyami.kitefont/GlyphOutline.contours|{}contours[0]
+        final fun <get-contours>(): kotlin.collections/List<io.github.yuroyami.kitefont/Contour> // io.github.yuroyami.kitefont/GlyphOutline.contours.<get-contours>|<get-contours>(){}[0]
+
+    final fun component1(): kotlin.collections/List<io.github.yuroyami.kitefont/Contour> // io.github.yuroyami.kitefont/GlyphOutline.component1|component1(){}[0]
+    final fun component2(): io.github.yuroyami.kitefont/GlyphBbox // io.github.yuroyami.kitefont/GlyphOutline.component2|component2(){}[0]
+    final fun copy(kotlin.collections/List<io.github.yuroyami.kitefont/Contour> = ..., io.github.yuroyami.kitefont/GlyphBbox = ...): io.github.yuroyami.kitefont/GlyphOutline // io.github.yuroyami.kitefont/GlyphOutline.copy|copy(kotlin.collections.List<io.github.yuroyami.kitefont.Contour>;io.github.yuroyami.kitefont.GlyphBbox){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/GlyphOutline.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/GlyphOutline.hashCode|hashCode(){}[0]
+    final fun toKitePath(): io.github.yuroyami.kitecanvas.vector/KitePath // io.github.yuroyami.kitefont/GlyphOutline.toKitePath|toKitePath(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/GlyphOutline.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/GlyphPoint { // io.github.yuroyami.kitefont/GlyphPoint|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Boolean) // io.github.yuroyami.kitefont/GlyphPoint.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+
+    final val onCurve // io.github.yuroyami.kitefont/GlyphPoint.onCurve|{}onCurve[0]
+        final fun <get-onCurve>(): kotlin/Boolean // io.github.yuroyami.kitefont/GlyphPoint.onCurve.<get-onCurve>|<get-onCurve>(){}[0]
+    final val x // io.github.yuroyami.kitefont/GlyphPoint.x|{}x[0]
+        final fun <get-x>(): kotlin/Int // io.github.yuroyami.kitefont/GlyphPoint.x.<get-x>|<get-x>(){}[0]
+    final val y // io.github.yuroyami.kitefont/GlyphPoint.y|{}y[0]
+        final fun <get-y>(): kotlin/Int // io.github.yuroyami.kitefont/GlyphPoint.y.<get-y>|<get-y>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitefont/GlyphPoint.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitefont/GlyphPoint.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // io.github.yuroyami.kitefont/GlyphPoint.component3|component3(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...): io.github.yuroyami.kitefont/GlyphPoint // io.github.yuroyami.kitefont/GlyphPoint.copy|copy(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/GlyphPoint.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/GlyphPoint.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/GlyphPoint.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/GsubGlyph { // io.github.yuroyami.kitefont/GsubGlyph|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin.collections/Set<kotlin/String> = ..., kotlin/Boolean = ..., io.github.yuroyami.kitefont/GsubGlyph.Ignorable? = ...) // io.github.yuroyami.kitefont/GsubGlyph.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.collections.Set<kotlin.String>;kotlin.Boolean;io.github.yuroyami.kitefont.GsubGlyph.Ignorable?){}[0]
+
+    final val component // io.github.yuroyami.kitefont/GsubGlyph.component|{}component[0]
+        final fun <get-component>(): kotlin/Int // io.github.yuroyami.kitefont/GsubGlyph.component.<get-component>|<get-component>(){}[0]
+    final val ignorable // io.github.yuroyami.kitefont/GsubGlyph.ignorable|{}ignorable[0]
+        final fun <get-ignorable>(): io.github.yuroyami.kitefont/GsubGlyph.Ignorable? // io.github.yuroyami.kitefont/GsubGlyph.ignorable.<get-ignorable>|<get-ignorable>(){}[0]
+    final val isMark // io.github.yuroyami.kitefont/GsubGlyph.isMark|{}isMark[0]
+        final fun <get-isMark>(): kotlin/Boolean // io.github.yuroyami.kitefont/GsubGlyph.isMark.<get-isMark>|<get-isMark>(){}[0]
+
+    final var cluster // io.github.yuroyami.kitefont/GsubGlyph.cluster|{}cluster[0]
+        final fun <get-cluster>(): kotlin/Int // io.github.yuroyami.kitefont/GsubGlyph.cluster.<get-cluster>|<get-cluster>(){}[0]
+        final fun <set-cluster>(kotlin/Int) // io.github.yuroyami.kitefont/GsubGlyph.cluster.<set-cluster>|<set-cluster>(kotlin.Int){}[0]
+    final var components // io.github.yuroyami.kitefont/GsubGlyph.components|{}components[0]
+        final fun <get-components>(): kotlin/Int // io.github.yuroyami.kitefont/GsubGlyph.components.<get-components>|<get-components>(){}[0]
+    final var features // io.github.yuroyami.kitefont/GsubGlyph.features|{}features[0]
+        final fun <get-features>(): kotlin.collections/Set<kotlin/String> // io.github.yuroyami.kitefont/GsubGlyph.features.<get-features>|<get-features>(){}[0]
+        final fun <set-features>(kotlin.collections/Set<kotlin/String>) // io.github.yuroyami.kitefont/GsubGlyph.features.<set-features>|<set-features>(kotlin.collections.Set<kotlin.String>){}[0]
+    final var gid // io.github.yuroyami.kitefont/GsubGlyph.gid|{}gid[0]
+        final fun <get-gid>(): kotlin/Int // io.github.yuroyami.kitefont/GsubGlyph.gid.<get-gid>|<get-gid>(){}[0]
+        final fun <set-gid>(kotlin/Int) // io.github.yuroyami.kitefont/GsubGlyph.gid.<set-gid>|<set-gid>(kotlin.Int){}[0]
+    final var inserted // io.github.yuroyami.kitefont/GsubGlyph.inserted|{}inserted[0]
+        final fun <get-inserted>(): kotlin/Boolean // io.github.yuroyami.kitefont/GsubGlyph.inserted.<get-inserted>|<get-inserted>(){}[0]
+        final fun <set-inserted>(kotlin/Boolean) // io.github.yuroyami.kitefont/GsubGlyph.inserted.<set-inserted>|<set-inserted>(kotlin.Boolean){}[0]
+    final var ligated // io.github.yuroyami.kitefont/GsubGlyph.ligated|{}ligated[0]
+        final fun <get-ligated>(): kotlin/Boolean // io.github.yuroyami.kitefont/GsubGlyph.ligated.<get-ligated>|<get-ligated>(){}[0]
+        final fun <set-ligated>(kotlin/Boolean) // io.github.yuroyami.kitefont/GsubGlyph.ligated.<set-ligated>|<set-ligated>(kotlin.Boolean){}[0]
+    final var multiplied // io.github.yuroyami.kitefont/GsubGlyph.multiplied|{}multiplied[0]
+        final fun <get-multiplied>(): kotlin/Boolean // io.github.yuroyami.kitefont/GsubGlyph.multiplied.<get-multiplied>|<get-multiplied>(){}[0]
+        final fun <set-multiplied>(kotlin/Boolean) // io.github.yuroyami.kitefont/GsubGlyph.multiplied.<set-multiplied>|<set-multiplied>(kotlin.Boolean){}[0]
+    final var shaperData // io.github.yuroyami.kitefont/GsubGlyph.shaperData|{}shaperData[0]
+        final fun <get-shaperData>(): kotlin/Int // io.github.yuroyami.kitefont/GsubGlyph.shaperData.<get-shaperData>|<get-shaperData>(){}[0]
+        final fun <set-shaperData>(kotlin/Int) // io.github.yuroyami.kitefont/GsubGlyph.shaperData.<set-shaperData>|<set-shaperData>(kotlin.Int){}[0]
+    final var substituted // io.github.yuroyami.kitefont/GsubGlyph.substituted|{}substituted[0]
+        final fun <get-substituted>(): kotlin/Boolean // io.github.yuroyami.kitefont/GsubGlyph.substituted.<get-substituted>|<get-substituted>(){}[0]
+        final fun <set-substituted>(kotlin/Boolean) // io.github.yuroyami.kitefont/GsubGlyph.substituted.<set-substituted>|<set-substituted>(kotlin.Boolean){}[0]
+    final var syllable // io.github.yuroyami.kitefont/GsubGlyph.syllable|{}syllable[0]
+        final fun <get-syllable>(): kotlin/Int // io.github.yuroyami.kitefont/GsubGlyph.syllable.<get-syllable>|<get-syllable>(){}[0]
+        final fun <set-syllable>(kotlin/Int) // io.github.yuroyami.kitefont/GsubGlyph.syllable.<set-syllable>|<set-syllable>(kotlin.Int){}[0]
+
+    final enum class Ignorable : kotlin/Enum<io.github.yuroyami.kitefont/GsubGlyph.Ignorable> { // io.github.yuroyami.kitefont/GsubGlyph.Ignorable|null[0]
+        enum entry OTHER // io.github.yuroyami.kitefont/GsubGlyph.Ignorable.OTHER|null[0]
+        enum entry ZWJ // io.github.yuroyami.kitefont/GsubGlyph.Ignorable.ZWJ|null[0]
+        enum entry ZWNJ // io.github.yuroyami.kitefont/GsubGlyph.Ignorable.ZWNJ|null[0]
+
+        final val entries // io.github.yuroyami.kitefont/GsubGlyph.Ignorable.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.yuroyami.kitefont/GsubGlyph.Ignorable> // io.github.yuroyami.kitefont/GsubGlyph.Ignorable.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): io.github.yuroyami.kitefont/GsubGlyph.Ignorable // io.github.yuroyami.kitefont/GsubGlyph.Ignorable.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<io.github.yuroyami.kitefont/GsubGlyph.Ignorable> // io.github.yuroyami.kitefont/GsubGlyph.Ignorable.values|values#static(){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/Head { // io.github.yuroyami.kitefont/Head|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int) // io.github.yuroyami.kitefont/Head.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val flags // io.github.yuroyami.kitefont/Head.flags|{}flags[0]
+        final fun <get-flags>(): kotlin/Int // io.github.yuroyami.kitefont/Head.flags.<get-flags>|<get-flags>(){}[0]
+    final val indexToLocFormat // io.github.yuroyami.kitefont/Head.indexToLocFormat|{}indexToLocFormat[0]
+        final fun <get-indexToLocFormat>(): kotlin/Int // io.github.yuroyami.kitefont/Head.indexToLocFormat.<get-indexToLocFormat>|<get-indexToLocFormat>(){}[0]
+    final val unitsPerEm // io.github.yuroyami.kitefont/Head.unitsPerEm|{}unitsPerEm[0]
+        final fun <get-unitsPerEm>(): kotlin/Int // io.github.yuroyami.kitefont/Head.unitsPerEm.<get-unitsPerEm>|<get-unitsPerEm>(){}[0]
+    final val xMax // io.github.yuroyami.kitefont/Head.xMax|{}xMax[0]
+        final fun <get-xMax>(): kotlin/Int // io.github.yuroyami.kitefont/Head.xMax.<get-xMax>|<get-xMax>(){}[0]
+    final val xMin // io.github.yuroyami.kitefont/Head.xMin|{}xMin[0]
+        final fun <get-xMin>(): kotlin/Int // io.github.yuroyami.kitefont/Head.xMin.<get-xMin>|<get-xMin>(){}[0]
+    final val yMax // io.github.yuroyami.kitefont/Head.yMax|{}yMax[0]
+        final fun <get-yMax>(): kotlin/Int // io.github.yuroyami.kitefont/Head.yMax.<get-yMax>|<get-yMax>(){}[0]
+    final val yMin // io.github.yuroyami.kitefont/Head.yMin|{}yMin[0]
+        final fun <get-yMin>(): kotlin/Int // io.github.yuroyami.kitefont/Head.yMin.<get-yMin>|<get-yMin>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitefont/Head.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitefont/Head.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.yuroyami.kitefont/Head.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // io.github.yuroyami.kitefont/Head.component4|component4(){}[0]
+    final fun component5(): kotlin/Int // io.github.yuroyami.kitefont/Head.component5|component5(){}[0]
+    final fun component6(): kotlin/Int // io.github.yuroyami.kitefont/Head.component6|component6(){}[0]
+    final fun component7(): kotlin/Int // io.github.yuroyami.kitefont/Head.component7|component7(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitefont/Head // io.github.yuroyami.kitefont/Head.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/Head.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/Head.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/Head.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/Hhea { // io.github.yuroyami.kitefont/Hhea|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int) // io.github.yuroyami.kitefont/Hhea.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val ascent // io.github.yuroyami.kitefont/Hhea.ascent|{}ascent[0]
+        final fun <get-ascent>(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.ascent.<get-ascent>|<get-ascent>(){}[0]
+    final val descent // io.github.yuroyami.kitefont/Hhea.descent|{}descent[0]
+        final fun <get-descent>(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.descent.<get-descent>|<get-descent>(){}[0]
+    final val lineGap // io.github.yuroyami.kitefont/Hhea.lineGap|{}lineGap[0]
+        final fun <get-lineGap>(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.lineGap.<get-lineGap>|<get-lineGap>(){}[0]
+    final val numberOfHMetrics // io.github.yuroyami.kitefont/Hhea.numberOfHMetrics|{}numberOfHMetrics[0]
+        final fun <get-numberOfHMetrics>(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.numberOfHMetrics.<get-numberOfHMetrics>|<get-numberOfHMetrics>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.component4|component4(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitefont/Hhea // io.github.yuroyami.kitefont/Hhea.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/Hhea.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/Hhea.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/Hhea.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/Hmtx { // io.github.yuroyami.kitefont/Hmtx|null[0]
+    constructor <init>(kotlin/IntArray) // io.github.yuroyami.kitefont/Hmtx.<init>|<init>(kotlin.IntArray){}[0]
+
+    final fun advanceWidth(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/Hmtx.advanceWidth|advanceWidth(kotlin.Int){}[0]
+}
+
+final class io.github.yuroyami.kitefont/KiteFont { // io.github.yuroyami.kitefont/KiteFont|null[0]
+    final val ascent // io.github.yuroyami.kitefont/KiteFont.ascent|{}ascent[0]
+        final fun <get-ascent>(): kotlin/Double // io.github.yuroyami.kitefont/KiteFont.ascent.<get-ascent>|<get-ascent>(){}[0]
+    final val cff // io.github.yuroyami.kitefont/KiteFont.cff|{}cff[0]
+        final fun <get-cff>(): io.github.yuroyami.kitefont/CffFont? // io.github.yuroyami.kitefont/KiteFont.cff.<get-cff>|<get-cff>(){}[0]
+    final val descent // io.github.yuroyami.kitefont/KiteFont.descent|{}descent[0]
+        final fun <get-descent>(): kotlin/Double // io.github.yuroyami.kitefont/KiteFont.descent.<get-descent>|<get-descent>(){}[0]
+    final val glyphCount // io.github.yuroyami.kitefont/KiteFont.glyphCount|{}glyphCount[0]
+        final fun <get-glyphCount>(): kotlin/Int // io.github.yuroyami.kitefont/KiteFont.glyphCount.<get-glyphCount>|<get-glyphCount>(){}[0]
+    final val tables // io.github.yuroyami.kitefont/KiteFont.tables|{}tables[0]
+        final fun <get-tables>(): io.github.yuroyami.kitefont/TrueTypeFont // io.github.yuroyami.kitefont/KiteFont.tables.<get-tables>|<get-tables>(){}[0]
+    final val unitsPerEm // io.github.yuroyami.kitefont/KiteFont.unitsPerEm|{}unitsPerEm[0]
+        final fun <get-unitsPerEm>(): kotlin/Int // io.github.yuroyami.kitefont/KiteFont.unitsPerEm.<get-unitsPerEm>|<get-unitsPerEm>(){}[0]
+
+    final fun advance(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/KiteFont.advance|advance(kotlin.Int){}[0]
+    final fun glyphId(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/KiteFont.glyphId|glyphId(kotlin.Int){}[0]
+    final fun kerning(kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/KiteFont.kerning|kerning(kotlin.Int;kotlin.Int){}[0]
+    final fun outline(kotlin/Int): io.github.yuroyami.kitecanvas.vector/KitePath? // io.github.yuroyami.kitefont/KiteFont.outline|outline(kotlin.Int){}[0]
+
+    final object Companion { // io.github.yuroyami.kitefont/KiteFont.Companion|null[0]
+        final fun parse(kotlin/ByteArray, kotlin/Int = ...): io.github.yuroyami.kitefont/KiteFont // io.github.yuroyami.kitefont/KiteFont.Companion.parse|parse(kotlin.ByteArray;kotlin.Int){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/KiteShaper { // io.github.yuroyami.kitefont/KiteShaper|null[0]
+    constructor <init>(io.github.yuroyami.kitefont/KiteFont) // io.github.yuroyami.kitefont/KiteShaper.<init>|<init>(io.github.yuroyami.kitefont.KiteFont){}[0]
+
+    final val ascent // io.github.yuroyami.kitefont/KiteShaper.ascent|{}ascent[0]
+        final fun <get-ascent>(): kotlin/Double // io.github.yuroyami.kitefont/KiteShaper.ascent.<get-ascent>|<get-ascent>(){}[0]
+    final val descent // io.github.yuroyami.kitefont/KiteShaper.descent|{}descent[0]
+        final fun <get-descent>(): kotlin/Double // io.github.yuroyami.kitefont/KiteShaper.descent.<get-descent>|<get-descent>(){}[0]
+    final val font // io.github.yuroyami.kitefont/KiteShaper.font|{}font[0]
+        final fun <get-font>(): io.github.yuroyami.kitefont/KiteFont // io.github.yuroyami.kitefont/KiteShaper.font.<get-font>|<get-font>(){}[0]
+    final val unitsPerEm // io.github.yuroyami.kitefont/KiteShaper.unitsPerEm|{}unitsPerEm[0]
+        final fun <get-unitsPerEm>(): kotlin/Int // io.github.yuroyami.kitefont/KiteShaper.unitsPerEm.<get-unitsPerEm>|<get-unitsPerEm>(){}[0]
+
+    final fun glyphId(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/KiteShaper.glyphId|glyphId(kotlin.Int){}[0]
+    final fun shape(kotlin/String, kotlin/Boolean? = ..., kotlin/String? = ...): io.github.yuroyami.kitefont/ShapedLine // io.github.yuroyami.kitefont/KiteShaper.shape|shape(kotlin.String;kotlin.Boolean?;kotlin.String?){}[0]
+}
+
+final class io.github.yuroyami.kitefont/Maxp { // io.github.yuroyami.kitefont/Maxp|null[0]
+    constructor <init>(kotlin/Int) // io.github.yuroyami.kitefont/Maxp.<init>|<init>(kotlin.Int){}[0]
+
+    final val numGlyphs // io.github.yuroyami.kitefont/Maxp.numGlyphs|{}numGlyphs[0]
+        final fun <get-numGlyphs>(): kotlin/Int // io.github.yuroyami.kitefont/Maxp.numGlyphs.<get-numGlyphs>|<get-numGlyphs>(){}[0]
+
+    final fun component1(): kotlin/Int // io.github.yuroyami.kitefont/Maxp.component1|component1(){}[0]
+    final fun copy(kotlin/Int = ...): io.github.yuroyami.kitefont/Maxp // io.github.yuroyami.kitefont/Maxp.copy|copy(kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/Maxp.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/Maxp.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/Maxp.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/OpenTypeGsub { // io.github.yuroyami.kitefont/OpenTypeGsub|null[0]
+    final val hasArabicJoining // io.github.yuroyami.kitefont/OpenTypeGsub.hasArabicJoining|{}hasArabicJoining[0]
+        final fun <get-hasArabicJoining>(): kotlin/Boolean // io.github.yuroyami.kitefont/OpenTypeGsub.hasArabicJoining.<get-hasArabicJoining>|<get-hasArabicJoining>(){}[0]
+
+    final fun hasScript(kotlin/String): kotlin/Boolean // io.github.yuroyami.kitefont/OpenTypeGsub.hasScript|hasScript(kotlin.String){}[0]
+    final fun ligatures(kotlin/String, kotlin/Int): kotlin.collections/List<io.github.yuroyami.kitefont/OpenTypeGsub.LigRule>? // io.github.yuroyami.kitefont/OpenTypeGsub.ligatures|ligatures(kotlin.String;kotlin.Int){}[0]
+    final fun single(kotlin/String, kotlin/Int): kotlin/Int? // io.github.yuroyami.kitefont/OpenTypeGsub.single|single(kotlin.String;kotlin.Int){}[0]
+    final fun substitute(kotlin.collections/MutableList<io.github.yuroyami.kitefont/GsubGlyph>, kotlin/String, kotlin/String?, kotlin.collections/List<kotlin.collections/List<kotlin/String>>, kotlin.collections/Set<kotlin/String> = ..., kotlin.collections/Set<kotlin/String> = ..., kotlin.collections/Set<kotlin/String> = ..., kotlin.collections/Set<kotlin/String> = ...) // io.github.yuroyami.kitefont/OpenTypeGsub.substitute|substitute(kotlin.collections.MutableList<io.github.yuroyami.kitefont.GsubGlyph>;kotlin.String;kotlin.String?;kotlin.collections.List<kotlin.collections.List<kotlin.String>>;kotlin.collections.Set<kotlin.String>;kotlin.collections.Set<kotlin.String>;kotlin.collections.Set<kotlin.String>;kotlin.collections.Set<kotlin.String>){}[0]
+    final fun wouldSubstitute(kotlin/String, kotlin/String, kotlin/IntArray, kotlin/Boolean = ...): kotlin/Boolean // io.github.yuroyami.kitefont/OpenTypeGsub.wouldSubstitute|wouldSubstitute(kotlin.String;kotlin.String;kotlin.IntArray;kotlin.Boolean){}[0]
+
+    final class LigRule { // io.github.yuroyami.kitefont/OpenTypeGsub.LigRule|null[0]
+        constructor <init>(kotlin/IntArray, kotlin/Int) // io.github.yuroyami.kitefont/OpenTypeGsub.LigRule.<init>|<init>(kotlin.IntArray;kotlin.Int){}[0]
+
+        final val lig // io.github.yuroyami.kitefont/OpenTypeGsub.LigRule.lig|{}lig[0]
+            final fun <get-lig>(): kotlin/Int // io.github.yuroyami.kitefont/OpenTypeGsub.LigRule.lig.<get-lig>|<get-lig>(){}[0]
+        final val rest // io.github.yuroyami.kitefont/OpenTypeGsub.LigRule.rest|{}rest[0]
+            final fun <get-rest>(): kotlin/IntArray // io.github.yuroyami.kitefont/OpenTypeGsub.LigRule.rest.<get-rest>|<get-rest>(){}[0]
+    }
+
+    final object Companion { // io.github.yuroyami.kitefont/OpenTypeGsub.Companion|null[0]
+        final val EMPTY // io.github.yuroyami.kitefont/OpenTypeGsub.Companion.EMPTY|{}EMPTY[0]
+            final fun <get-EMPTY>(): io.github.yuroyami.kitefont/OpenTypeGsub // io.github.yuroyami.kitefont/OpenTypeGsub.Companion.EMPTY.<get-EMPTY>|<get-EMPTY>(){}[0]
+
+        final fun from(kotlin/ByteArray?): io.github.yuroyami.kitefont/OpenTypeGsub? // io.github.yuroyami.kitefont/OpenTypeGsub.Companion.from|from(kotlin.ByteArray?){}[0]
+        final fun from(kotlin/ByteArray?, kotlin/ByteArray?): io.github.yuroyami.kitefont/OpenTypeGsub? // io.github.yuroyami.kitefont/OpenTypeGsub.Companion.from|from(kotlin.ByteArray?;kotlin.ByteArray?){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/OpenTypeKern { // io.github.yuroyami.kitefont/OpenTypeKern|null[0]
+    final val isEmpty // io.github.yuroyami.kitefont/OpenTypeKern.isEmpty|{}isEmpty[0]
+        final fun <get-isEmpty>(): kotlin/Boolean // io.github.yuroyami.kitefont/OpenTypeKern.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
+
+    final fun between(kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/OpenTypeKern.between|between(kotlin.Int;kotlin.Int){}[0]
+    final fun pastMarks(kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/OpenTypeKern.pastMarks|pastMarks(kotlin.Int;kotlin.Int){}[0]
+    final fun withMarks(kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/OpenTypeKern.withMarks|withMarks(kotlin.Int;kotlin.Int){}[0]
+
+    final object Companion { // io.github.yuroyami.kitefont/OpenTypeKern.Companion|null[0]
+        final fun from(kotlin/ByteArray?, kotlin/ByteArray?): io.github.yuroyami.kitefont/OpenTypeKern? // io.github.yuroyami.kitefont/OpenTypeKern.Companion.from|from(kotlin.ByteArray?;kotlin.ByteArray?){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/OpenTypeMarks { // io.github.yuroyami.kitefont/OpenTypeMarks|null[0]
+    final fun isMark(kotlin/Int): kotlin/Boolean // io.github.yuroyami.kitefont/OpenTypeMarks.isMark|isMark(kotlin.Int){}[0]
+    final fun ligatureOffset(kotlin/Int, kotlin/Int, kotlin/Int, io.github.yuroyami.kitefont/OpenTypeMarks.Plan? = ...): kotlin/Pair<kotlin/Double, kotlin/Double>? // io.github.yuroyami.kitefont/OpenTypeMarks.ligatureOffset|ligatureOffset(kotlin.Int;kotlin.Int;kotlin.Int;io.github.yuroyami.kitefont.OpenTypeMarks.Plan?){}[0]
+    final fun offset(kotlin/Int, kotlin/Int, io.github.yuroyami.kitefont/OpenTypeMarks.Plan? = ...): kotlin/Pair<kotlin/Double, kotlin/Double>? // io.github.yuroyami.kitefont/OpenTypeMarks.offset|offset(kotlin.Int;kotlin.Int;io.github.yuroyami.kitefont.OpenTypeMarks.Plan?){}[0]
+    final fun plan(kotlin/String?, kotlin/String?): io.github.yuroyami.kitefont/OpenTypeMarks.Plan // io.github.yuroyami.kitefont/OpenTypeMarks.plan|plan(kotlin.String?;kotlin.String?){}[0]
+    final fun stackOffset(kotlin/Int, kotlin/Int): kotlin/Pair<kotlin/Double, kotlin/Double>? // io.github.yuroyami.kitefont/OpenTypeMarks.stackOffset|stackOffset(kotlin.Int;kotlin.Int){}[0]
+    final fun stackOffset(kotlin/IntArray, kotlin/Int, io.github.yuroyami.kitefont/OpenTypeMarks.Plan?): kotlin/Pair<kotlin/Pair<kotlin/Double, kotlin/Double>, kotlin/Int>? // io.github.yuroyami.kitefont/OpenTypeMarks.stackOffset|stackOffset(kotlin.IntArray;kotlin.Int;io.github.yuroyami.kitefont.OpenTypeMarks.Plan?){}[0]
+
+    final class Plan // io.github.yuroyami.kitefont/OpenTypeMarks.Plan|null[0]
+
+    final object Companion { // io.github.yuroyami.kitefont/OpenTypeMarks.Companion|null[0]
+        final fun from(kotlin/ByteArray?, kotlin/ByteArray? = ...): io.github.yuroyami.kitefont/OpenTypeMarks? // io.github.yuroyami.kitefont/OpenTypeMarks.Companion.from|from(kotlin.ByteArray?;kotlin.ByteArray?){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/OpenTypePositioning { // io.github.yuroyami.kitefont/OpenTypePositioning|null[0]
+    final fun moves(io.github.yuroyami.kitefont/OpenTypePositioning.Plan?): kotlin/Boolean // io.github.yuroyami.kitefont/OpenTypePositioning.moves|moves(io.github.yuroyami.kitefont.OpenTypePositioning.Plan?){}[0]
+    final fun plan(kotlin/String?, kotlin/String?): io.github.yuroyami.kitefont/OpenTypePositioning.Plan // io.github.yuroyami.kitefont/OpenTypePositioning.plan|plan(kotlin.String?;kotlin.String?){}[0]
+    final fun position(kotlin/IntArray, kotlin/IntArray, kotlin/Boolean, io.github.yuroyami.kitefont/OpenTypePositioning.Plan? = ...): io.github.yuroyami.kitefont/OpenTypePositioning.Placement // io.github.yuroyami.kitefont/OpenTypePositioning.position|position(kotlin.IntArray;kotlin.IntArray;kotlin.Boolean;io.github.yuroyami.kitefont.OpenTypePositioning.Plan?){}[0]
+
+    final class Placement { // io.github.yuroyami.kitefont/OpenTypePositioning.Placement|null[0]
+        constructor <init>(kotlin/IntArray, kotlin/IntArray, kotlin/IntArray) // io.github.yuroyami.kitefont/OpenTypePositioning.Placement.<init>|<init>(kotlin.IntArray;kotlin.IntArray;kotlin.IntArray){}[0]
+
+        final val xAdvance // io.github.yuroyami.kitefont/OpenTypePositioning.Placement.xAdvance|{}xAdvance[0]
+            final fun <get-xAdvance>(): kotlin/IntArray // io.github.yuroyami.kitefont/OpenTypePositioning.Placement.xAdvance.<get-xAdvance>|<get-xAdvance>(){}[0]
+        final val xOffset // io.github.yuroyami.kitefont/OpenTypePositioning.Placement.xOffset|{}xOffset[0]
+            final fun <get-xOffset>(): kotlin/IntArray // io.github.yuroyami.kitefont/OpenTypePositioning.Placement.xOffset.<get-xOffset>|<get-xOffset>(){}[0]
+        final val yOffset // io.github.yuroyami.kitefont/OpenTypePositioning.Placement.yOffset|{}yOffset[0]
+            final fun <get-yOffset>(): kotlin/IntArray // io.github.yuroyami.kitefont/OpenTypePositioning.Placement.yOffset.<get-yOffset>|<get-yOffset>(){}[0]
+    }
+
+    final class Plan // io.github.yuroyami.kitefont/OpenTypePositioning.Plan|null[0]
+
+    final object Companion { // io.github.yuroyami.kitefont/OpenTypePositioning.Companion|null[0]
+        final fun from(kotlin/ByteArray?, kotlin/ByteArray? = ...): io.github.yuroyami.kitefont/OpenTypePositioning? // io.github.yuroyami.kitefont/OpenTypePositioning.Companion.from|from(kotlin.ByteArray?;kotlin.ByteArray?){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/ShapedGlyph { // io.github.yuroyami.kitefont/ShapedGlyph|null[0]
+    constructor <init>(kotlin/Int, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Int, kotlin/Int, kotlin/String, kotlin/Boolean) // io.github.yuroyami.kitefont/ShapedGlyph.<init>|<init>(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Int;kotlin.Int;kotlin.String;kotlin.Boolean){}[0]
+
+    final val advance // io.github.yuroyami.kitefont/ShapedGlyph.advance|{}advance[0]
+        final fun <get-advance>(): kotlin/Double // io.github.yuroyami.kitefont/ShapedGlyph.advance.<get-advance>|<get-advance>(){}[0]
+    final val gid // io.github.yuroyami.kitefont/ShapedGlyph.gid|{}gid[0]
+        final fun <get-gid>(): kotlin/Int // io.github.yuroyami.kitefont/ShapedGlyph.gid.<get-gid>|<get-gid>(){}[0]
+    final val rightToLeft // io.github.yuroyami.kitefont/ShapedGlyph.rightToLeft|{}rightToLeft[0]
+        final fun <get-rightToLeft>(): kotlin/Boolean // io.github.yuroyami.kitefont/ShapedGlyph.rightToLeft.<get-rightToLeft>|<get-rightToLeft>(){}[0]
+    final val text // io.github.yuroyami.kitefont/ShapedGlyph.text|{}text[0]
+        final fun <get-text>(): kotlin/String // io.github.yuroyami.kitefont/ShapedGlyph.text.<get-text>|<get-text>(){}[0]
+    final val textEnd // io.github.yuroyami.kitefont/ShapedGlyph.textEnd|{}textEnd[0]
+        final fun <get-textEnd>(): kotlin/Int // io.github.yuroyami.kitefont/ShapedGlyph.textEnd.<get-textEnd>|<get-textEnd>(){}[0]
+    final val textStart // io.github.yuroyami.kitefont/ShapedGlyph.textStart|{}textStart[0]
+        final fun <get-textStart>(): kotlin/Int // io.github.yuroyami.kitefont/ShapedGlyph.textStart.<get-textStart>|<get-textStart>(){}[0]
+    final val x // io.github.yuroyami.kitefont/ShapedGlyph.x|{}x[0]
+        final fun <get-x>(): kotlin/Double // io.github.yuroyami.kitefont/ShapedGlyph.x.<get-x>|<get-x>(){}[0]
+    final val y // io.github.yuroyami.kitefont/ShapedGlyph.y|{}y[0]
+        final fun <get-y>(): kotlin/Double // io.github.yuroyami.kitefont/ShapedGlyph.y.<get-y>|<get-y>(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/ShapedLine { // io.github.yuroyami.kitefont/ShapedLine|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/List<io.github.yuroyami.kitefont/ShapedGlyph>, kotlin/Double, kotlin/Boolean) // io.github.yuroyami.kitefont/ShapedLine.<init>|<init>(kotlin.String;kotlin.collections.List<io.github.yuroyami.kitefont.ShapedGlyph>;kotlin.Double;kotlin.Boolean){}[0]
+
+    final val glyphs // io.github.yuroyami.kitefont/ShapedLine.glyphs|{}glyphs[0]
+        final fun <get-glyphs>(): kotlin.collections/List<io.github.yuroyami.kitefont/ShapedGlyph> // io.github.yuroyami.kitefont/ShapedLine.glyphs.<get-glyphs>|<get-glyphs>(){}[0]
+    final val rightToLeft // io.github.yuroyami.kitefont/ShapedLine.rightToLeft|{}rightToLeft[0]
+        final fun <get-rightToLeft>(): kotlin/Boolean // io.github.yuroyami.kitefont/ShapedLine.rightToLeft.<get-rightToLeft>|<get-rightToLeft>(){}[0]
+    final val text // io.github.yuroyami.kitefont/ShapedLine.text|{}text[0]
+        final fun <get-text>(): kotlin/String // io.github.yuroyami.kitefont/ShapedLine.text.<get-text>|<get-text>(){}[0]
+    final val visualText // io.github.yuroyami.kitefont/ShapedLine.visualText|{}visualText[0]
+        final fun <get-visualText>(): kotlin/String // io.github.yuroyami.kitefont/ShapedLine.visualText.<get-visualText>|<get-visualText>(){}[0]
+    final val width // io.github.yuroyami.kitefont/ShapedLine.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // io.github.yuroyami.kitefont/ShapedLine.width.<get-width>|<get-width>(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/Table { // io.github.yuroyami.kitefont/Table|null[0]
+    constructor <init>(kotlin/String, kotlin/Int, kotlin/Int) // io.github.yuroyami.kitefont/Table.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int){}[0]
+
+    final val length // io.github.yuroyami.kitefont/Table.length|{}length[0]
+        final fun <get-length>(): kotlin/Int // io.github.yuroyami.kitefont/Table.length.<get-length>|<get-length>(){}[0]
+    final val offset // io.github.yuroyami.kitefont/Table.offset|{}offset[0]
+        final fun <get-offset>(): kotlin/Int // io.github.yuroyami.kitefont/Table.offset.<get-offset>|<get-offset>(){}[0]
+    final val tag // io.github.yuroyami.kitefont/Table.tag|{}tag[0]
+        final fun <get-tag>(): kotlin/String // io.github.yuroyami.kitefont/Table.tag.<get-tag>|<get-tag>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.yuroyami.kitefont/Table.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // io.github.yuroyami.kitefont/Table.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // io.github.yuroyami.kitefont/Table.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ...): io.github.yuroyami.kitefont/Table // io.github.yuroyami.kitefont/Table.copy|copy(kotlin.String;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.yuroyami.kitefont/Table.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.yuroyami.kitefont/Table.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.yuroyami.kitefont/Table.toString|toString(){}[0]
+}
+
+final class io.github.yuroyami.kitefont/TrueTypeFont { // io.github.yuroyami.kitefont/TrueTypeFont|null[0]
+    final val cmap // io.github.yuroyami.kitefont/TrueTypeFont.cmap|{}cmap[0]
+        final fun <get-cmap>(): io.github.yuroyami.kitefont/TtfCMap // io.github.yuroyami.kitefont/TrueTypeFont.cmap.<get-cmap>|<get-cmap>(){}[0]
+    final val head // io.github.yuroyami.kitefont/TrueTypeFont.head|{}head[0]
+        final fun <get-head>(): io.github.yuroyami.kitefont/Head // io.github.yuroyami.kitefont/TrueTypeFont.head.<get-head>|<get-head>(){}[0]
+    final val hhea // io.github.yuroyami.kitefont/TrueTypeFont.hhea|{}hhea[0]
+        final fun <get-hhea>(): io.github.yuroyami.kitefont/Hhea // io.github.yuroyami.kitefont/TrueTypeFont.hhea.<get-hhea>|<get-hhea>(){}[0]
+    final val hmtx // io.github.yuroyami.kitefont/TrueTypeFont.hmtx|{}hmtx[0]
+        final fun <get-hmtx>(): io.github.yuroyami.kitefont/Hmtx // io.github.yuroyami.kitefont/TrueTypeFont.hmtx.<get-hmtx>|<get-hmtx>(){}[0]
+    final val maxp // io.github.yuroyami.kitefont/TrueTypeFont.maxp|{}maxp[0]
+        final fun <get-maxp>(): io.github.yuroyami.kitefont/Maxp // io.github.yuroyami.kitefont/TrueTypeFont.maxp.<get-maxp>|<get-maxp>(){}[0]
+    final val numGlyphs // io.github.yuroyami.kitefont/TrueTypeFont.numGlyphs|{}numGlyphs[0]
+        final fun <get-numGlyphs>(): kotlin/Int // io.github.yuroyami.kitefont/TrueTypeFont.numGlyphs.<get-numGlyphs>|<get-numGlyphs>(){}[0]
+    final val unitsPerEm // io.github.yuroyami.kitefont/TrueTypeFont.unitsPerEm|{}unitsPerEm[0]
+        final fun <get-unitsPerEm>(): kotlin/Int // io.github.yuroyami.kitefont/TrueTypeFont.unitsPerEm.<get-unitsPerEm>|<get-unitsPerEm>(){}[0]
+
+    final fun advanceHeight(kotlin/Int): kotlin/Int? // io.github.yuroyami.kitefont/TrueTypeFont.advanceHeight|advanceHeight(kotlin.Int){}[0]
+    final fun advanceWidth(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/TrueTypeFont.advanceWidth|advanceWidth(kotlin.Int){}[0]
+    final fun glyphIdForCodePoint(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/TrueTypeFont.glyphIdForCodePoint|glyphIdForCodePoint(kotlin.Int){}[0]
+    final fun glyphIdForVariation(kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/TrueTypeFont.glyphIdForVariation|glyphIdForVariation(kotlin.Int;kotlin.Int){}[0]
+    final fun outline(kotlin/Int): io.github.yuroyami.kitefont/GlyphOutline? // io.github.yuroyami.kitefont/TrueTypeFont.outline|outline(kotlin.Int){}[0]
+    final fun outlinePath(kotlin/Int): io.github.yuroyami.kitecanvas.vector/KitePath? // io.github.yuroyami.kitefont/TrueTypeFont.outlinePath|outlinePath(kotlin.Int){}[0]
+    final fun rawTable(kotlin/String): kotlin/ByteArray? // io.github.yuroyami.kitefont/TrueTypeFont.rawTable|rawTable(kotlin.String){}[0]
+
+    final object Companion { // io.github.yuroyami.kitefont/TrueTypeFont.Companion|null[0]
+        final fun extractFace(kotlin/ByteArray, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitefont/TrueTypeFont.Companion.extractFace|extractFace(kotlin.ByteArray;kotlin.Int){}[0]
+        final fun faceCount(kotlin/ByteArray): kotlin/Int // io.github.yuroyami.kitefont/TrueTypeFont.Companion.faceCount|faceCount(kotlin.ByteArray){}[0]
+        final fun parse(kotlin/ByteArray): io.github.yuroyami.kitefont/TrueTypeFont // io.github.yuroyami.kitefont/TrueTypeFont.Companion.parse|parse(kotlin.ByteArray){}[0]
+        final fun parse(kotlin/ByteArray, kotlin/Int): io.github.yuroyami.kitefont/TrueTypeFont // io.github.yuroyami.kitefont/TrueTypeFont.Companion.parse|parse(kotlin.ByteArray;kotlin.Int){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/TtfCMap { // io.github.yuroyami.kitefont/TtfCMap|null[0]
+    final fun glyphIdFor(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/TtfCMap.glyphIdFor|glyphIdFor(kotlin.Int){}[0]
+    final fun variationGlyphIdFor(kotlin/Int, kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/TtfCMap.variationGlyphIdFor|variationGlyphIdFor(kotlin.Int;kotlin.Int){}[0]
+
+    final object Companion { // io.github.yuroyami.kitefont/TtfCMap.Companion|null[0]
+        final fun empty(): io.github.yuroyami.kitefont/TtfCMap // io.github.yuroyami.kitefont/TtfCMap.Companion.empty|empty(){}[0]
+        final fun parse(io.github.yuroyami.kitefont/TtfReader, io.github.yuroyami.kitefont/Table): io.github.yuroyami.kitefont/TtfCMap // io.github.yuroyami.kitefont/TtfCMap.Companion.parse|parse(io.github.yuroyami.kitefont.TtfReader;io.github.yuroyami.kitefont.Table){}[0]
+    }
+}
+
+final class io.github.yuroyami.kitefont/TtfReader { // io.github.yuroyami.kitefont/TtfReader|null[0]
+    constructor <init>(kotlin/ByteArray) // io.github.yuroyami.kitefont/TtfReader.<init>|<init>(kotlin.ByteArray){}[0]
+
+    final val bytes // io.github.yuroyami.kitefont/TtfReader.bytes|{}bytes[0]
+        final fun <get-bytes>(): kotlin/ByteArray // io.github.yuroyami.kitefont/TtfReader.bytes.<get-bytes>|<get-bytes>(){}[0]
+    final val size // io.github.yuroyami.kitefont/TtfReader.size|{}size[0]
+        final fun <get-size>(): kotlin/Int // io.github.yuroyami.kitefont/TtfReader.size.<get-size>|<get-size>(){}[0]
+
+    final fun pos(): kotlin/Int // io.github.yuroyami.kitefont/TtfReader.pos|pos(){}[0]
+    final fun s16(): kotlin/Int // io.github.yuroyami.kitefont/TtfReader.s16|s16(){}[0]
+    final fun s32(): kotlin/Int // io.github.yuroyami.kitefont/TtfReader.s32|s32(){}[0]
+    final fun s8(): kotlin/Int // io.github.yuroyami.kitefont/TtfReader.s8|s8(){}[0]
+    final fun seek(kotlin/Int) // io.github.yuroyami.kitefont/TtfReader.seek|seek(kotlin.Int){}[0]
+    final fun skip(kotlin/Int) // io.github.yuroyami.kitefont/TtfReader.skip|skip(kotlin.Int){}[0]
+    final fun slice(kotlin/Int, kotlin/Int): kotlin/ByteArray // io.github.yuroyami.kitefont/TtfReader.slice|slice(kotlin.Int;kotlin.Int){}[0]
+    final fun tag(): kotlin/String // io.github.yuroyami.kitefont/TtfReader.tag|tag(){}[0]
+    final fun u16(): kotlin/Int // io.github.yuroyami.kitefont/TtfReader.u16|u16(){}[0]
+    final fun u32(): kotlin/Long // io.github.yuroyami.kitefont/TtfReader.u32|u32(){}[0]
+    final fun u8(): kotlin/Int // io.github.yuroyami.kitefont/TtfReader.u8|u8(){}[0]
+}
+
+final object io.github.yuroyami.kitefont/Bidi { // io.github.yuroyami.kitefont/Bidi|null[0]
+    final const val AL // io.github.yuroyami.kitefont/Bidi.AL|{}AL[0]
+        final fun <get-AL>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.AL.<get-AL>|<get-AL>(){}[0]
+    final const val AN // io.github.yuroyami.kitefont/Bidi.AN|{}AN[0]
+        final fun <get-AN>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.AN.<get-AN>|<get-AN>(){}[0]
+    final const val B // io.github.yuroyami.kitefont/Bidi.B|{}B[0]
+        final fun <get-B>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.B.<get-B>|<get-B>(){}[0]
+    final const val BN // io.github.yuroyami.kitefont/Bidi.BN|{}BN[0]
+        final fun <get-BN>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.BN.<get-BN>|<get-BN>(){}[0]
+    final const val CS // io.github.yuroyami.kitefont/Bidi.CS|{}CS[0]
+        final fun <get-CS>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.CS.<get-CS>|<get-CS>(){}[0]
+    final const val EN // io.github.yuroyami.kitefont/Bidi.EN|{}EN[0]
+        final fun <get-EN>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.EN.<get-EN>|<get-EN>(){}[0]
+    final const val ES // io.github.yuroyami.kitefont/Bidi.ES|{}ES[0]
+        final fun <get-ES>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.ES.<get-ES>|<get-ES>(){}[0]
+    final const val ET // io.github.yuroyami.kitefont/Bidi.ET|{}ET[0]
+        final fun <get-ET>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.ET.<get-ET>|<get-ET>(){}[0]
+    final const val FSI // io.github.yuroyami.kitefont/Bidi.FSI|{}FSI[0]
+        final fun <get-FSI>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.FSI.<get-FSI>|<get-FSI>(){}[0]
+    final const val L // io.github.yuroyami.kitefont/Bidi.L|{}L[0]
+        final fun <get-L>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.L.<get-L>|<get-L>(){}[0]
+    final const val LRE // io.github.yuroyami.kitefont/Bidi.LRE|{}LRE[0]
+        final fun <get-LRE>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.LRE.<get-LRE>|<get-LRE>(){}[0]
+    final const val LRI // io.github.yuroyami.kitefont/Bidi.LRI|{}LRI[0]
+        final fun <get-LRI>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.LRI.<get-LRI>|<get-LRI>(){}[0]
+    final const val LRO // io.github.yuroyami.kitefont/Bidi.LRO|{}LRO[0]
+        final fun <get-LRO>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.LRO.<get-LRO>|<get-LRO>(){}[0]
+    final const val NSM // io.github.yuroyami.kitefont/Bidi.NSM|{}NSM[0]
+        final fun <get-NSM>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.NSM.<get-NSM>|<get-NSM>(){}[0]
+    final const val ON // io.github.yuroyami.kitefont/Bidi.ON|{}ON[0]
+        final fun <get-ON>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.ON.<get-ON>|<get-ON>(){}[0]
+    final const val PDF // io.github.yuroyami.kitefont/Bidi.PDF|{}PDF[0]
+        final fun <get-PDF>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.PDF.<get-PDF>|<get-PDF>(){}[0]
+    final const val PDI // io.github.yuroyami.kitefont/Bidi.PDI|{}PDI[0]
+        final fun <get-PDI>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.PDI.<get-PDI>|<get-PDI>(){}[0]
+    final const val R // io.github.yuroyami.kitefont/Bidi.R|{}R[0]
+        final fun <get-R>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.R.<get-R>|<get-R>(){}[0]
+    final const val RLE // io.github.yuroyami.kitefont/Bidi.RLE|{}RLE[0]
+        final fun <get-RLE>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.RLE.<get-RLE>|<get-RLE>(){}[0]
+    final const val RLI // io.github.yuroyami.kitefont/Bidi.RLI|{}RLI[0]
+        final fun <get-RLI>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.RLI.<get-RLI>|<get-RLI>(){}[0]
+    final const val RLO // io.github.yuroyami.kitefont/Bidi.RLO|{}RLO[0]
+        final fun <get-RLO>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.RLO.<get-RLO>|<get-RLO>(){}[0]
+    final const val S // io.github.yuroyami.kitefont/Bidi.S|{}S[0]
+        final fun <get-S>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.S.<get-S>|<get-S>(){}[0]
+    final const val WS // io.github.yuroyami.kitefont/Bidi.WS|{}WS[0]
+        final fun <get-WS>(): kotlin/Int // io.github.yuroyami.kitefont/Bidi.WS.<get-WS>|<get-WS>(){}[0]
+
+    final fun baseLevel(kotlin/IntArray, kotlin/Int? = ...): kotlin/Int // io.github.yuroyami.kitefont/Bidi.baseLevel|baseLevel(kotlin.IntArray;kotlin.Int?){}[0]
+    final fun classify(kotlin/Int): kotlin/Int // io.github.yuroyami.kitefont/Bidi.classify|classify(kotlin.Int){}[0]
+    final fun lineLevels(kotlin/IntArray, kotlin/IntArray, kotlin/Int): kotlin/IntArray // io.github.yuroyami.kitefont/Bidi.lineLevels|lineLevels(kotlin.IntArray;kotlin.IntArray;kotlin.Int){}[0]
+    final fun logicalEdges(kotlin/DoubleArray, kotlin/IntArray, kotlin/IntArray): kotlin/DoubleArray // io.github.yuroyami.kitefont/Bidi.logicalEdges|logicalEdges(kotlin.DoubleArray;kotlin.IntArray;kotlin.IntArray){}[0]
+    final fun logicalOrder(kotlin/CharSequence, kotlin/Int? = ...): kotlin/Pair<kotlin/IntArray, kotlin/IntArray>? // io.github.yuroyami.kitefont/Bidi.logicalOrder|logicalOrder(kotlin.CharSequence;kotlin.Int?){}[0]
+    final fun reorderVisually(kotlin/IntArray): kotlin/IntArray // io.github.yuroyami.kitefont/Bidi.reorderVisually|reorderVisually(kotlin.IntArray){}[0]
+    final fun resolveLevels(kotlin/IntArray, kotlin/Int): kotlin/IntArray // io.github.yuroyami.kitefont/Bidi.resolveLevels|resolveLevels(kotlin.IntArray;kotlin.Int){}[0]
+}
+
+final object io.github.yuroyami.kitefont/Cff2Converter { // io.github.yuroyami.kitefont/Cff2Converter|null[0]
+    final fun toCff(io.github.yuroyami.kitefont/CffFont): kotlin/ByteArray // io.github.yuroyami.kitefont/Cff2Converter.toCff|toCff(io.github.yuroyami.kitefont.CffFont){}[0]
+}
+
+final object io.github.yuroyami.kitefont/CffSubsetter { // io.github.yuroyami.kitefont/CffSubsetter|null[0]
+    final fun subset(io.github.yuroyami.kitefont/CffFont, kotlin.collections/Set<kotlin/Int>, kotlin/Int = ...): io.github.yuroyami.kitefont/CffSubsetter.Subset // io.github.yuroyami.kitefont/CffSubsetter.subset|subset(io.github.yuroyami.kitefont.CffFont;kotlin.collections.Set<kotlin.Int>;kotlin.Int){}[0]
+
+    final class Subset { // io.github.yuroyami.kitefont/CffSubsetter.Subset|null[0]
+        constructor <init>(kotlin/ByteArray, kotlin.collections/Map<kotlin/Int, kotlin/Int>) // io.github.yuroyami.kitefont/CffSubsetter.Subset.<init>|<init>(kotlin.ByteArray;kotlin.collections.Map<kotlin.Int,kotlin.Int>){}[0]
+
+        final val cff // io.github.yuroyami.kitefont/CffSubsetter.Subset.cff|{}cff[0]
+            final fun <get-cff>(): kotlin/ByteArray // io.github.yuroyami.kitefont/CffSubsetter.Subset.cff.<get-cff>|<get-cff>(){}[0]
+        final val oldToNew // io.github.yuroyami.kitefont/CffSubsetter.Subset.oldToNew|{}oldToNew[0]
+            final fun <get-oldToNew>(): kotlin.collections/Map<kotlin/Int, kotlin/Int> // io.github.yuroyami.kitefont/CffSubsetter.Subset.oldToNew.<get-oldToNew>|<get-oldToNew>(){}[0]
+    }
+}
+
+final object io.github.yuroyami.kitefont/OpenTypeLanguage { // io.github.yuroyami.kitefont/OpenTypeLanguage|null[0]
+    final fun tagOf(kotlin/String): kotlin/String? // io.github.yuroyami.kitefont/OpenTypeLanguage.tagOf|tagOf(kotlin.String){}[0]
+}
+
+final object io.github.yuroyami.kitefont/TrueTypeSubsetter { // io.github.yuroyami.kitefont/TrueTypeSubsetter|null[0]
+    final fun subset(io.github.yuroyami.kitefont/TrueTypeFont, kotlin.collections/Set<kotlin/Int>): io.github.yuroyami.kitefont/TrueTypeSubsetter.Subset // io.github.yuroyami.kitefont/TrueTypeSubsetter.subset|subset(io.github.yuroyami.kitefont.TrueTypeFont;kotlin.collections.Set<kotlin.Int>){}[0]
+
+    final class Subset { // io.github.yuroyami.kitefont/TrueTypeSubsetter.Subset|null[0]
+        constructor <init>(kotlin/ByteArray, kotlin.collections/Map<kotlin/Int, kotlin/Int>) // io.github.yuroyami.kitefont/TrueTypeSubsetter.Subset.<init>|<init>(kotlin.ByteArray;kotlin.collections.Map<kotlin.Int,kotlin.Int>){}[0]
+
+        final val fontBytes // io.github.yuroyami.kitefont/TrueTypeSubsetter.Subset.fontBytes|{}fontBytes[0]
+            final fun <get-fontBytes>(): kotlin/ByteArray // io.github.yuroyami.kitefont/TrueTypeSubsetter.Subset.fontBytes.<get-fontBytes>|<get-fontBytes>(){}[0]
+        final val oldToNew // io.github.yuroyami.kitefont/TrueTypeSubsetter.Subset.oldToNew|{}oldToNew[0]
+            final fun <get-oldToNew>(): kotlin.collections/Map<kotlin/Int, kotlin/Int> // io.github.yuroyami.kitefont/TrueTypeSubsetter.Subset.oldToNew.<get-oldToNew>|<get-oldToNew>(){}[0]
+    }
+}

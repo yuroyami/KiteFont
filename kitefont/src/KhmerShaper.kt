@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitefont
 
 /**
- * The shaper of Khmer, after the Khmer shaper of HarfBuzz 14.4:
+ * The shaper of Khmer, after the Khmer shaper of HarfBuzz:
  *
  * 1. [prepare] decomposes the split vowels into their pre-base part and the vowel itself.
  * 2. Each character gets a category, `rvrn`, `ltra` and `ltrm` apply, and the text splits
@@ -65,19 +65,19 @@ internal object KhmerShaper {
      * Shapes the [glyphs] of one word, whose characters are [codePoints] from [prepare], in
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
-    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
         for ((i, g) in glyphs.withIndex()) g.shaperData = category(codePoints[i])
-        gsub.substitute(glyphs, script, null, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
+        gsub.substitute(glyphs, script, listOf(listOf("rvrn"), listOf("ltra", "ltrm") + TextShaper.FRACTION), TextShaper.FRACTION_SET)
         Syllables.find(glyphs, ::category, SYLLABLES, NON_KHMER_CLUSTER)
         Syllables.insertDottedCircles(glyphs, gidFor(0x25CC), BROKEN_CLUSTER, null, DOTTED_CIRCLE, ::category)
         Syllables.forEach(glyphs) { start, end -> if (glyphs[start].syllable and 0xF != NON_KHMER_CLUSTER) reorder(glyphs, start, end) }
         gsub.substitute(
-            glyphs, script, null, listOf(listOf("locl", "ccmp", "pref", "blwf", "abvf", "pstf", "cfar")),
+            glyphs, script, listOf(listOf("locl", "ccmp", "pref", "blwf", "abvf", "pstf", "cfar")),
             POSITIONAL, PER_SYLLABLE, OWN, OWN,
         )
         // HarfBuzz turns liga off and clig on for Khmer.
         val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") + if (optionalLigatures) listOf("clig") else emptyList()
-        gsub.substitute(glyphs, script, null, listOf(presentation), emptySet(), emptySet(), OWN, OWN)
+        gsub.substitute(glyphs, script, listOf(presentation), emptySet(), emptySet(), OWN, OWN)
         Syllables.mergeClusters(glyphs)
     }
 
@@ -96,7 +96,7 @@ internal object KhmerShaper {
         0x17C7, 0x17C8, 0x17D3, 0x17DD -> YGROUP
         0x17C9, 0x17CA, 0x17CC -> ROBATIC
         0x17D2 -> H
-        0x00A0, 0x17D9, in 0x17E0..0x17E9, in 0x2010..0x2015, 0x2022, in 0x25FB..0x25FE -> PLACEHOLDER
+        0x002D, in 0x0030..0x0039, 0x00A0, 0x00D7, 0x17D9, in 0x17E0..0x17E9, in 0x2010..0x2015, 0x2022, in 0x25FB..0x25FE -> PLACEHOLDER
         0x200C -> ZWNJ
         0x200D -> ZWJ
         0x25CC -> DOTTED_CIRCLE

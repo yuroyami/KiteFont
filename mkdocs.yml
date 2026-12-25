@@ -1,6 +1,6 @@
 site_name: KiteFont
 site_url: https://yuroyami.github.io/KiteFont/
-site_description: A font library for Kotlin Multiplatform.
+site_description: Fonts, text shaping and glyph outlines for Kotlin Multiplatform, in plain Kotlin.
 site_author: yuroyami
 copyright: Apache-2.0
 
@@ -55,7 +55,6 @@ markdown_extensions:
   - pymdownx.details
   - pymdownx.superfences
   - pymdownx.inlinehilite
-  - pymdownx.snippets
   - pymdownx.tabbed:
       alternate_style: true
   - pymdownx.highlight:
@@ -69,6 +68,10 @@ plugins:
   - search
 
 nav:
-  - Home: index.md
-  - Reference:
-      - API reference: https://yuroyami.github.io/KiteFont/api/
+  - Get started: index.md
+  - Draw text: draw-text.md
+  - Measure and wrap: measure-and-wrap.md
+  - Fallback fonts: fallback-fonts.md
+  - Scripts and direction: scripts-and-direction.md
+  - Subsets: subsets.md
+  - What is supported: supported.md

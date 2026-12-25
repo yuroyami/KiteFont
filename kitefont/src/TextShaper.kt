@@ -33,13 +33,13 @@ internal object TextShaper {
     fun stages(script: String, optionalLigatures: Boolean): List<List<String>> {
         val ligatures = if (optionalLigatures) listOf("liga", "clig") else emptyList()
         if (script == "arab" || script == "syrc") return listOf(
-            listOf("rvrn"), listOf("rtla") + MIRRORED, listOf("ccmp", "locl"),
+            listOf("rvrn"), listOf("rtla") + MIRRORED + FRACTION, listOf("ccmp", "locl"),
             listOf("isol"), listOf("fina"), listOf("fin2"), listOf("fin3"), listOf("medi"), listOf("med2"), listOf("init"),
             listOf("rlig"), listOf("rclt", "calt"), listOf("mset") + ligatures,
         )
         val direction = if (isRightToLeft(script)) "rtla" else "ltra"
         val jamo = if (script == "hang") JAMO else emptyList()
-        return listOf(listOf("rvrn"), listOf(direction) + MIRRORED + listOf("ccmp", "locl") + jamo + listOf("rlig", "rclt", "calt") + ligatures)
+        return listOf(listOf("rvrn"), listOf(direction) + MIRRORED + FRACTION + listOf("ccmp", "locl") + jamo + listOf("rlig", "rclt", "calt") + ligatures)
     }
 
     /** The features of the leading, vowel and trailing jamo, each of which reaches only the glyphs that list it. */
@@ -100,6 +100,10 @@ internal object TextShaper {
     /** The mirrored forms, each of which reaches only the glyphs that list it. */
     val MIRRORED: List<String> = listOf("ltrm", "rtlm")
 
+    /** The features of a fraction, which reach only the digits beside a fraction slash. */
+    val FRACTION: List<String> = listOf("frac", "numr", "dnom")
+    val FRACTION_SET: Set<String> = FRACTION.toSet()
+
     /**
      * Shapes the characters [codePoints] of one run in [script], whose glyphs before shaping are
      * [gids]: through [IndicShaper] for the scripts of India, [KhmerShaper] for Khmer,
@@ -112,13 +116,18 @@ internal object TextShaper {
      * it, every character runs in the direction of [script], as a word does in `hb-shape`. A
      * right-to-left character that has a mirror, such as `(`, first becomes that mirror when the
      * font has a glyph for it, and the other right-to-left characters take `rtlm`, as HarfBuzz's
-     * hb_ot_mirror_chars does in a right-to-left run. The left-to-right characters take `ltrm`
-     *.
+     * hb_ot_mirror_chars does in a right-to-left run. The left-to-right characters take `ltrm`.
+     * [language] is an OpenType language system tag. Without a [markFeature] of the font, Hebrew letters
+     * with points take their presentation forms.
      */
     fun shape(
         face: KiteFont, gsub: OpenTypeGsub, script: String, codePoints: IntArray, gids: IntArray,
         forms: Array<ArabicJoining.Form?>?, optionalLigatures: Boolean, rtl: BooleanArray? = null,
+        language: String? = null, markFeature: Boolean = true,
     ): MutableList<GsubGlyph> {
+        val run = GsubRun(gsub, language, codePoints.size)
+        val hasGlyph: (Int) -> Boolean = { face.gidFor(it) != 0 }
+        val fractions = fractions(codePoints, rtl?.firstOrNull() ?: isRightToLeft(script))
         val glyphs = ArrayList<GsubGlyph>(codePoints.size)
         val ignorables = ArrayList<GsubGlyph>()
         var cps = codePoints
@@ -135,7 +144,7 @@ internal object TextShaper {
             gs[i] = gid
         }
         // A character followed by a variation selector takes the glyph the font maps the pair to,
-        // before any substitution, as HarfBuzz's hb_font_get_variation_glyph runs (cmap format 14;
+        // before any substitution, as HarfBuzz's hb_font_get_variation_glyph runs (cmap format 14).
         // A pair the font does not list keeps the base glyph, and the selector stays invisible.
         for (i in 0 until cps.size - 1) {
             if (!isVariationSelector(cps[i + 1])) continue
@@ -146,6 +155,9 @@ internal object TextShaper {
         }
         fun add(glyph: GsubGlyph, cp: Int) {
             mirrored[glyph.cluster]?.let { glyph.features += it }
+            fractions?.get(glyph.cluster)?.let { glyph.features += it }
+            // A space that the font lacks is the ASCII space with a width of its own.
+            if (glyph.gid == 0 && Spaces.isSpace(cp)) { glyph.gid = face.gidFor(' '.code); glyph.space = cp }
             glyphs += glyph
             if (isDefaultIgnorable(cp)) ignorables += glyph
         }
@@ -154,25 +166,25 @@ internal object TextShaper {
             for ((j, cp) in prepared.codePoints.withIndex()) {
                 val source = prepared.sources[j]
                 val gid = if (cp == cps[source]) gs[source] else face.gidFor(cp)
-                add(GsubGlyph(gid, source, isMark = isMark(cp), ignorable = ignorable(cp)), cp)
+                add(GsubGlyph(gid, source, isMark = isMark(cp), ignorable = ignorable(prepared.codePoints, j)), cp)
             }
         }
         if (IndicShaper.handles(script, gsub)) {
-            val prepared = IndicShaper.prepare(script, cps) { face.gidFor(it) != 0 }
+            val prepared = IndicShaper.prepare(script, cps, hasGlyph)
             addPrepared(prepared)
-            IndicShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            IndicShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
         } else if (KhmerShaper.handles(script)) {
-            val prepared = KhmerShaper.prepare(cps) { face.gidFor(it) != 0 }
+            val prepared = KhmerShaper.prepare(cps, hasGlyph)
             addPrepared(prepared)
-            KhmerShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            KhmerShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
         } else if (MyanmarShaper.handles(script, gsub)) {
-            val prepared = MyanmarShaper.prepare(cps) { face.gidFor(it) != 0 }
+            val prepared = MyanmarShaper.prepare(cps, hasGlyph)
             addPrepared(prepared)
-            MyanmarShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            MyanmarShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
         } else if (UseShaper.handles(script, gsub)) {
-            val prepared = UseShaper.prepare(script, cps) { face.gidFor(it) != 0 }
+            val prepared = UseShaper.prepare(script, cps, hasGlyph)
             addPrepared(prepared)
-            UseShaper.shape(gsub, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            UseShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
         } else {
             val arabic = script == "arab" || script == "syrc"
             val hangul = script == "hang"
@@ -180,20 +192,22 @@ internal object TextShaper {
             // Korean jamo join into the syllable the font has a glyph for, as its Hangul shaper does.
             val split = when {
                 script == "thai" || script == "lao " -> decomposeSaraAm(cps)
-                hangul -> composeHangul(cps) { face.gidFor(it) != 0 }
+                hangul -> composeHangul(cps, hasGlyph)
                 else -> null
             }
             // A word of whole letters that the font has needs no normalization.
             val normal = if (split == null && gs.none { it == 0 } && cps.none { Normalizer.isMark(it) }) null else {
                 Normalizer.normalize(
                     split?.codePoints ?: cps, split?.sources ?: IntArray(cps.size) { it },
-                    { face.gidFor(it) != 0 }, arabicMarks = arabic,
+                    hasGlyph, arabicMarks = arabic,
+                    compose = if (script == "hebr" && !markFeature) ::composeHebrew else Normalizer::composition,
                 )
             }
             // The characters and joining forms of the glyphs, for the fallback of a font with no joining features.
             val glyphCodes = ArrayList<Int>()
             val glyphForms = ArrayList<ArabicJoining.Form?>()
-            for ((j, cp) in (normal?.codePoints ?: cps).withIndex()) {
+            val codes = normal?.codePoints ?: cps
+            for ((j, cp) in codes.withIndex()) {
                 val source = normal?.sources?.get(j) ?: j
                 val gid = if (cp == cps[source]) gs[source] else face.gidFor(cp)
                 // A letter takes the joining form of the character it came from; a mark takes none.
@@ -201,7 +215,7 @@ internal object TextShaper {
                 // A jamo that stays apart takes its own feature, for a font that joins them itself.
                 val jamo = if (hangul) jamoFeature(cp) else null
                 val features = form?.let { setOf(ArabicJoining.feature(it)) } ?: jamo?.let { setOf(it) } ?: emptySet()
-                add(GsubGlyph(gid, source, features, isMark(cp), ignorable(cp)), cp)
+                add(GsubGlyph(gid, source, features, isMark(cp), ignorable(codes, j)), cp)
                 glyphCodes += cp
                 glyphForms += form
             }
@@ -210,9 +224,9 @@ internal object TextShaper {
             // A font with no GSUB for Thai takes the Private Use Area variants of its marks, as HarfBuzz falls back.
             if (script == "thai" && !gsub.hasScript("thai")) ThaiPuaFallback.apply(glyphs, glyphCodes, face::gidFor)
             val manualZwj = if (arabic) ARABIC_MANUAL_ZWJ else emptySet()
-            gsub.substitute(glyphs, script, null, stages(script, optionalLigatures), POSITIONAL + MIRRORED + JAMO, manualZwj = manualZwj)
+            run.substitute(glyphs, script, stages(script, optionalLigatures), POSITIONAL + MIRRORED + JAMO + FRACTION, manualZwj = manualZwj)
         }
-        hideIgnorables(face, glyphs, ignorables)
+        hideIgnorables(face, ignorables)
         return glyphs
     }
 
@@ -263,25 +277,25 @@ internal object TextShaper {
      * A default ignorable that no lookup substituted, such as a ZWJ, becomes the space glyph
      * with no advance, as HarfBuzz hides it. A font may draw a placeholder for its own glyph.
      */
-    private fun hideIgnorables(face: KiteFont, glyphs: List<GsubGlyph>, ignorables: List<GsubGlyph>) {
+    private fun hideIgnorables(face: KiteFont, ignorables: List<GsubGlyph>) {
         if (ignorables.isEmpty()) return
         val space = face.gidFor(' '.code)
         for (g in ignorables) {
-            if (g.substituted || glyphs.none { it === g }) continue
+            if (g.substituted) continue
             if (space != 0) g.gid = space
             g.shaperData = g.shaperData or INVISIBLE
         }
     }
 
+    /** The variation selectors, U+FE00 to U+FE0F and U+E0100 to U+E01EF, and the Mongolian ones. */
+    fun isVariationSelector(cp: Int): Boolean = cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x180B..0x180D || cp == 0x180F
+
     /**
      * True for a character HarfBuzz treats as default ignorable, which draws nothing. HarfBuzz
      * leaves out the Hangul fillers, which fonts draw as spacing glyphs.
      */
-    /** The variation selectors, U+FE00 to U+FE0F and U+E0100 to U+E01EF, and the Mongolian ones. */
-    fun isVariationSelector(cp: Int): Boolean = cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x180B..0x180D || cp == 0x180F
-
     fun isDefaultIgnorable(cp: Int): Boolean =
-        cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp in 0x17B4..0x17B5 || cp in 0x180B..0x180E ||
+        cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp in 0x17B4..0x17B5 || cp in 0x180B..0x180F ||
             cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x206F ||
             cp in 0xFE00..0xFE0F || cp == 0xFEFF || cp in 0xFFF0..0xFFF8 ||
             cp in 0x1D173..0x1D17A || cp in 0xE0000..0xE0FFF
@@ -294,7 +308,7 @@ internal object TextShaper {
     fun ignorable(cp: Int): GsubGlyph.Ignorable? = when {
         cp == 0x200C -> GsubGlyph.Ignorable.ZWNJ
         cp == 0x200D -> GsubGlyph.Ignorable.ZWJ
-        cp == 0x034F || cp in 0x180B..0x180D || cp in 0xE0020..0xE007F -> null
+        cp == 0x034F || cp in 0x180B..0x180D || cp == 0x180F || cp in 0xE0020..0xE007F -> null
         isDefaultIgnorable(cp) -> GsubGlyph.Ignorable.OTHER
         else -> null
     }
@@ -305,6 +319,59 @@ internal object TextShaper {
      * a mark when the font has no GDEF classes.
      */
     fun isMark(cp: Int): Boolean = GeneralCategory.of(cp) == CharCategory.NON_SPACING_MARK && !isDefaultIgnorable(cp)
+
+    /**
+     * How a lookup passes over character [j] of [cps]. It passes over a CGJ that kept no two marks
+     * from changing places, as HarfBuzz lets it.
+     */
+    private fun ignorable(cps: IntArray, j: Int): GsubGlyph.Ignorable? {
+        if (cps[j] != 0x034F || j == 0 || j == cps.size - 1) return ignorable(cps[j])
+        val after = CombiningClass.modified(cps[j + 1])
+        return if (after == 0 || CombiningClass.modified(cps[j - 1]) <= after) GsubGlyph.Ignorable.OTHER else null
+    }
+
+    /** The features of the digits around each fraction slash (U+2044), or null when no fraction is there. */
+    private fun fractions(cps: IntArray, rightToLeft: Boolean): Array<Set<String>?>? {
+        var out: Array<Set<String>?>? = null
+        for (i in 1 until cps.size - 1) {
+            if (cps[i] != 0x2044) continue
+            var start = i
+            while (start > 0 && isDigit(cps[start - 1])) start--
+            var end = i + 1
+            while (end < cps.size && isDigit(cps[end])) end++
+            if (start == i || end == i + 1) continue
+            val features = out ?: arrayOfNulls<Set<String>>(cps.size).also { out = it }
+            for (k in start until i) features[k] = if (rightToLeft) DENOMINATOR else NUMERATOR
+            features[i] = setOf("frac")
+            for (k in i + 1 until end) features[k] = if (rightToLeft) NUMERATOR else DENOMINATOR
+        }
+        return out
+    }
+
+    private val NUMERATOR = setOf("numr", "frac")
+    private val DENOMINATOR = setOf("frac", "dnom")
+
+    private fun isDigit(cp: Int): Boolean = GeneralCategory.of(cp) == CharCategory.DECIMAL_DIGIT_NUMBER
+
+    /** [Normalizer.composition], and the Hebrew presentation forms that Unicode keeps out of it, for a font that places no marks. */
+    private fun composeHebrew(a: Int, b: Int): Int? = Normalizer.composition(a, b) ?: when (b) {
+        0x05B4 -> 0xFB1D.takeIf { a == 0x05D9 }
+        0x05B7 -> when (a) { 0x05F2 -> 0xFB1F; 0x05D0 -> 0xFB2E; else -> null }
+        0x05B8 -> 0xFB2F.takeIf { a == 0x05D0 }
+        0x05B9 -> 0xFB4B.takeIf { a == 0x05D5 }
+        0x05BC -> when (a) {
+            // Het, final mem, final nun, ayin and final tsadi have no form with a dagesh.
+            0x05D7, 0x05DD, 0x05DF, 0x05E2, 0x05E5 -> null
+            in 0x05D0..0x05EA -> 0xFB30 + (a - 0x05D0)
+            0xFB2A -> 0xFB2C
+            0xFB2B -> 0xFB2D
+            else -> null
+        }
+        0x05BF -> when (a) { 0x05D1 -> 0xFB4C; 0x05DB -> 0xFB4D; 0x05E4 -> 0xFB4E; else -> null }
+        0x05C1 -> when (a) { 0x05E9 -> 0xFB2A; 0xFB49 -> 0xFB2C; else -> null }
+        0x05C2 -> when (a) { 0x05E9 -> 0xFB2B; 0xFB49 -> 0xFB2D; else -> null }
+        else -> null
+    }
 
     /** The scripts that HarfBuzz runs from right to left, by their OpenType tags. */
     private val RTL = setOf(
@@ -331,6 +398,36 @@ internal object TextShaper {
         "Mymr" to listOf("mym2", "mymr"),
     )
 
+    /** The tags that name the script of [tag], [tag] first: `dev2` also stands as `deva`. */
+    fun sameScript(tag: String): List<String> = listOf(tag) + NEW_TAGS.values.firstOrNull { tag in it }.orEmpty().filter { it != tag }
+
     /** The scripts whose tag is not their ISO 15924 code in lower case. */
     private val OLD_TAGS = mapOf("Hira" to "kana", "Laoo" to "lao ", "Nkoo" to "nko ", "Vaii" to "vai ", "Yiii" to "yi  ")
+}
+
+/** The space characters, and their widths in a font that has no glyph for them. */
+internal object Spaces {
+    fun isSpace(cp: Int): Boolean = cp == 0x20 || cp == 0xA0 || cp in 0x2000..0x200A || cp == 0x202F || cp == 0x205F || cp == 0x3000
+
+    /** The width of [cp] in font units, as HarfBuzz gives it to a space that the font lacks. */
+    fun width(cp: Int, face: KiteFont): Int {
+        val em = face.unitsPerEm
+        val space = face.advance(face.gidFor(' '.code))
+        fun part(n: Int) = (em + n / 2) / n
+        fun like(vararg codes: Char): Int = codes.map { face.gidFor(it.code) }.firstOrNull { it != 0 }?.let { face.advance(it) } ?: space
+        return when (cp) {
+            0x2001, 0x2003, 0x3000 -> em
+            0x2000, 0x2002 -> part(2)
+            0x2004 -> part(3)
+            0x2005 -> part(4)
+            0x2006 -> part(6)
+            0x2007 -> like('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
+            0x2008 -> like('.', ',')
+            0x2009 -> part(5)
+            0x200A -> part(16)
+            0x202F -> space / 2
+            0x205F -> em * 4 / 18
+            else -> space
+        }
+    }
 }

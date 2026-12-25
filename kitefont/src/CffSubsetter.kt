@@ -1,35 +1,24 @@
 package io.github.yuroyami.kitefont
 
 /**
- * Subsets a CFF font program (the outlines inside an OpenType `.otf`) down to the
- * glyphs a document uses, and re-emits it as a **CID-keyed** CFF.
+ * Makes a CFF program that holds only some glyphs of a font, as a CID-keyed program: the CID of
+ * each glyph is its glyph id in the original font. A PDF that embeds it as a CIDFont can keep the
+ * original glyph ids in its text.
  *
- * The output is always CID-keyed with a charset that maps each new glyph id to
- * its *original* glyph id (used as the CID). Under a PDF Type0 / CIDFontType0 /
- * Identity-H font that means the content stream can keep emitting the original
- * glyph id as the 2-byte code (identical to the TrueType path) and the reader
- * resolves code → CID(=original gid) → new gid via this charset. So `/W` and
- * `/ToUnicode` stay keyed by the original gid too.
- *
- * Only the CharStrings INDEX is subset; all global and local subroutines are
- * kept verbatim (their biased references stay valid), as do all FontDicts. For a
- * CJK CFF the charstrings dominate, so this is the bulk of the size win without
- * the complexity (and risk) of renumbering subrs. The deprecated `seac`-via-
+ * The subroutines and FontDicts are kept whole, which avoids a renumbering of every charstring.
  * A glyph that the `seac` form of `endchar` builds from a base and an accent is
  * written from its outline as a plain charstring, since the CID-keyed result
  * has no glyph names to find the components by.
  */
-public object CffSubsetter {
+internal object CffSubsetter {
 
-    public class Subset(public val cff: ByteArray, public val oldToNew: Map<Int, Int>)
+    class Subset(val cff: ByteArray, val oldToNew: Map<Int, Int>)
 
     /**
-     * Subset [cff] to [usedGids] plus `.notdef`. [unitsPerEm] is the number of font units
-     * in an em, such as the `head` value of an OpenType font. A bare CFF program has 1000
-     * by default (Adobe Technical Note 5176, Table 9), so the subset records any other
-     * value in its `FontMatrix`.
+     * Subset [cff] to [usedGids] plus `.notdef`. The result draws at the size of the original: it
+     * records the units per em in its `FontMatrix` when they are not 1000 (Adobe Technical Note 5176, Table 9).
      */
-    public fun subset(cff: CffFont, usedGids: Set<Int>, unitsPerEm: Int = 1000): Subset {
+    fun subset(cff: CffFont, usedGids: Set<Int>): Subset {
         val numGlyphsOrig = cff.numGlyphs
 
         // Closure = used glyphs + .notdef, renumbered densely in ascending order.
@@ -42,19 +31,28 @@ public object CffSubsetter {
         val oldToNew = HashMap<Int, Int>(n * 2)
         for (i in oldGids.indices) oldToNew[oldGids[i]] = i
 
-        // FontDicts: keep all (so original FD indices and their local subrs stay valid).
-        val numFds = maxOf(1, cff.localSubrsPerFd.size)
-        fun fdOf(oldGid: Int): Int = if (cff.fdSelect.isNotEmpty()) cff.fdSelect[oldGid] else 0
+        // CFF2 operators mean nothing to a CFF reader, and FontDicts of different scales or more than
+        // 256 of them do not fit the result, so such a font is written from its outlines.
+        val redraw = cff.isCff2 || cff.unitMatrices.any { it != null } || cff.localSubrsPerFd.size > 256
+        // Else keep all FontDicts, so that their indices and local subroutines stay valid.
+        val numFds = if (redraw) 1 else maxOf(1, cff.localSubrsPerFd.size)
+        fun fdOf(oldGid: Int): Int = if (redraw) 0 else cff.fdOf(oldGid)
+        fun widthsOf(fd: Int) = if (redraw) CffFont.FdPrivate(0.0, 0.0) else cff.fdPrivates.getOrElse(fd) { CffFont.FdPrivate(0.0, 0.0) }
+        fun drawn(gid: Int): ByteArray {
+            val widths = widthsOf(fdOf(gid))
+            val advance = cff.programAdvance(gid)?.let { it * (cff.unitMatrices.getOrNull(cff.fdOf(gid))?.a ?: 1.0) }
+            return Cff2Converter.charString(cff.outline(gid), advance?.takeIf { it != widths.defaultWidthX }?.let { it - widths.nominalWidthX })
+        }
 
         // ── Fixed sections (independent of absolute offsets) ──────────────────
         val nameIndex = writeIndex(listOf("KiteSubset".encodeToByteArray()))
         val stringIndex = writeIndex(listOf("Adobe".encodeToByteArray(), "Identity".encodeToByteArray()))
-        val gsubrIndex = writeIndex(cff.globalSubrs)
+        val gsubrIndex = writeIndex(if (redraw) emptyList() else cff.globalSubrs)
         // A glyph that seac builds from a base and an accent finds them by name, which a CID-keyed
         // font has none of, so it is written from its outline instead, components and all.
         val charStringsIndex = writeIndex(List(n) { i ->
             val old = oldGids[i]
-            if (cff.composedBySeac(old)) Cff2Converter.charString(cff.outline(old)) else cff.charStrings.getOrElse(old) { ByteArray(0) }
+            if (redraw || cff.composedBySeac(old)) drawn(old) else cff.charStrings.getOrElse(old) { ByteArray(0) }
         })
 
         // Charset format 0: CID for new gid 1..n-1 is the original gid.
@@ -69,11 +67,11 @@ public object CffSubsetter {
         val privBytes = ArrayList<ByteArray>(numFds)
         val localSubrBytes = ArrayList<ByteArray>(numFds)
         for (fd in 0 until numFds) {
-            val locals = cff.localSubrsPerFd.getOrElse(fd) { emptyList() }
-            val p = cff.fdPrivates.getOrElse(fd) { CffFont.FdPrivate(0.0, 0.0) }
+            val locals = if (redraw) emptyList() else cff.localSubrsPerFd.getOrElse(fd) { emptyList() }
+            val p = widthsOf(fd)
             val widths = ByteArrayBuilder(16).apply {
-                if (p.defaultWidthX != 0.0) { append(dictInt(p.defaultWidthX.toInt())); append(op(20)) }
-                if (p.nominalWidthX != 0.0) { append(dictInt(p.nominalWidthX.toInt())); append(op(21)) }
+                if (p.defaultWidthX != 0.0) { append(dictNumber(p.defaultWidthX)); append(op(20)) }
+                if (p.nominalWidthX != 0.0) { append(dictNumber(p.nominalWidthX)); append(op(21)) }
             }.toByteArray()
             if (locals.isEmpty()) {
                 privBytes.add(widths)
@@ -94,13 +92,7 @@ public object CffSubsetter {
 
         val maxCid = oldGids[n - 1]
         // No FontDict carries a FontMatrix, so every FontDict takes this one.
-        val fontMatrix = if (unitsPerEm == 1000 || unitsPerEm <= 0) ByteArray(0) else {
-            val scale = dictReal(1.0 / unitsPerEm)
-            ByteArrayBuilder(32).apply {
-                append(scale); append(dictInt(0)); append(dictInt(0)); append(scale); append(dictInt(0)); append(dictInt(0))
-                append(op(0x0C07))
-            }.toByteArray()
-        }
+        val fontMatrix = fontMatrix(cff.unitsPerEm)
         // Measure the Top DICT (fixed size: all offsets are 5-byte) to lay everything out.
         fun topDict(charsetOff: Int, charStringsOff: Int, fdArrayOff: Int, fdSelectOff: Int): ByteArray =
             ByteArrayBuilder(48).apply {
@@ -210,6 +202,18 @@ public object CffSubsetter {
         v in -32768..32767 -> byteArrayOf(28, (v ushr 8).toByte(), v.toByte())
         else -> dictInt5(v)
     }
+
+    /** The `FontMatrix` entry of a program with [unitsPerEm] units, empty for the 1000 that it stands for by default. */
+    internal fun fontMatrix(unitsPerEm: Int): ByteArray {
+        if (unitsPerEm == 1000) return ByteArray(0)
+        val scale = dictReal(1.0 / unitsPerEm)
+        return ByteArrayBuilder(32).apply {
+            append(scale); append(dictInt(0)); append(dictInt(0)); append(scale); append(dictInt(0)); append(dictInt(0))
+            append(op(0x0C07))
+        }.toByteArray()
+    }
+
+    private fun dictNumber(v: Double): ByteArray = if (v == v.toInt().toDouble()) dictInt(v.toInt()) else dictReal(v)
 
     /** DICT real operand: 30, then the number's characters as nibbles, ended by 0xF. */
     private fun dictReal(v: Double): ByteArray {

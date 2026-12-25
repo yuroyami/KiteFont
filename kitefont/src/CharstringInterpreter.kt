@@ -76,7 +76,7 @@ internal class CharstringInterpreter(
     var advanceWidth: Double? = null
         private set
 
-    /** Recursion depth. The Type 2 spec mandates ≤10. */
+    /** The nested calls in progress, the glyph itself included, up to [MAX_CALL_DEPTH] below it. */
     private var depth = 0
 
     /**
@@ -86,24 +86,24 @@ internal class CharstringInterpreter(
      * is empty, as a corrupt font becomes a skip.
      */
     private var steps = 0
-    private var overBudget = false
+    private var broken = false
 
     fun interpret(): KitePath {
         if (cff2) widthSet = true
         execute(charstring)
-        if (overBudget) return KitePath.Builder().build()
-        // A CFF2 glyph ends with its data, where a CFF glyph has endchar.
-        if (cff2 && !done) closeContour()
+        if (broken) return KitePath.Builder().build()
+        // A CFF2 glyph ends with its data. Some tools leave the endchar of a CFF glyph out too.
+        if (!done) closeContour()
         return pathBuilder.build()
     }
 
     private fun execute(cs: ByteArray) {
         if (done) return
-        if (++depth > 10) { done = true; depth--; return }
+        if (++depth > MAX_CALL_DEPTH + 1) { done = true; broken = true; depth--; return }
         var i = 0
         try {
             while (i < cs.size && !done) {
-                if (++steps > MAX_CHARSTRING_STEPS) { done = true; overBudget = true; return }
+                if (++steps > MAX_CHARSTRING_STEPS || stack.size > MAX_OPERANDS) { done = true; broken = true; return }
                 val b = cs[i].toInt() and 0xFF
                 when {
                     b in 32..246 -> { stack.addLast((b - 139).toDouble()); i++ }
@@ -578,7 +578,9 @@ internal class CharstringInterpreter(
      */
     private fun blend() {
         val n = stack.removeLastOrNull()?.toInt() ?: return
-        repeat(n * regionCount(vsindex)) { stack.removeLastOrNull() }
+        val deltas = n.toLong() * regionCount(vsindex)
+        if (n < 0 || n + deltas > stack.size) { done = true; broken = true; return }
+        repeat(deltas.toInt()) { stack.removeLast() }
     }
 
     private fun endchar() {
@@ -589,6 +591,7 @@ internal class CharstringInterpreter(
             widthSet = true
         }
         if (stack.size == 4) {
+            if (!widthSet) advanceWidth = defaultWidthX
             widthSet = true
             val adx = stack.removeFirst()
             val ady = stack.removeFirst()
@@ -631,3 +634,9 @@ internal class CharstringInterpreter(
  * thousand at most, CJK and heavily hinted ones included.
  */
 internal const val MAX_CHARSTRING_STEPS = 200_000
+
+/** The most operands on the stack: CFF2 allows 513, and CFF 48. */
+private const val MAX_OPERANDS = 513
+
+/** The subroutine calls inside each other below a glyph. Technical Note 5177 asks for 10, and some fonts go past it, so FreeType allows 16. */
+private const val MAX_CALL_DEPTH = 16

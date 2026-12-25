@@ -1,22 +1,28 @@
 # Module kitefont
 
-Reads fonts, shapes text and gives glyph outlines, in plain Kotlin on every target.
+Reads fonts, shapes text and gives the outline of every glyph, in plain Kotlin.
 
 ```kotlin
 val font = KiteFont.parse(fontBytes)
-val line = KiteShaper(font).shape("AVATAR")
+val line = KiteShaper(font).shape("office", size = 16.0)
+
 for (glyph in line.glyphs) {
-    val outline = font.outline(glyph.gid) // font units, y up
+    val outline = font.outline(glyph.gid, 16.0)
     // draw the outline at glyph.x, glyph.y
 }
 ```
 
-- `KiteFont` is one parsed font: metrics, glyph ids, advances, kerning and outlines.
-- `KiteShaper` turns a string into glyphs with their places. Places are in thousandths of an em.
-- `Bidi` is the Unicode algorithm for text that mixes directions.
-- `TrueTypeSubsetter` and `CffSubsetter` write a font that holds only some glyphs, for a file that embeds it.
-- `TrueTypeFont`, `CffFont` and the `OpenType` classes read single tables.
+All numbers of a line are in the unit of the text size. `y` grows upward from the baseline.
+
+Start with these types:
+
+- `KiteFont` is one font: its size numbers, glyphs and outlines.
+- `KiteShaper` turns a string into a `ShapedLine`.
+- `Bidi` orders text that mixes directions.
+- `KiteFont.subset` writes a smaller font for a file that embeds it.
+
+The [guide](https://github.com/yuroyami/KiteFont/blob/main/docs/index.md) shows how to draw, measure and wrap text.
 
 # Package io.github.yuroyami.kitefont
 
-Fonts, shaping, outlines and subsetting.
+Fonts, shaping, outlines and subsets.

@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitefont
 
 /**
- * The shaper of Myanmar, after the Myanmar shaper of HarfBuzz 14.4:
+ * The shaper of Myanmar, after the Myanmar shaper of HarfBuzz:
  *
  * 1. Each character gets a category, `rvrn`, `ltra` and `ltrm` apply, the text splits into
  *    syllables, and `locl` and `ccmp` apply inside each syllable.
@@ -79,19 +79,19 @@ internal object MyanmarShaper {
      * Shapes the [glyphs] of one word, whose characters are [codePoints] from [prepare], in
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
-    fun shape(gsub: OpenTypeGsub, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
         for ((i, g) in glyphs.withIndex()) g.shaperData = category(codePoints[i])
-        gsub.substitute(glyphs, script, null, listOf(listOf("rvrn"), listOf("ltra", "ltrm")))
+        gsub.substitute(glyphs, script, listOf(listOf("rvrn"), listOf("ltra", "ltrm") + TextShaper.FRACTION), TextShaper.FRACTION_SET)
         Syllables.find(glyphs, ::category, SYLLABLES, NON_MYANMAR_CLUSTER)
-        gsub.substitute(glyphs, script, null, listOf(listOf("locl", "ccmp")), perSyllable = PER_SYLLABLE)
+        gsub.substitute(glyphs, script, listOf(listOf("locl", "ccmp")), perSyllable = PER_SYLLABLE)
         Syllables.insertDottedCircles(glyphs, gidFor(0x25CC), BROKEN_CLUSTER, null, DOTTED_CIRCLE, ::category)
         Syllables.forEach(glyphs) { start, end -> if (glyphs[start].syllable and 0xF != NON_MYANMAR_CLUSTER) reorder(glyphs, start, end) }
         for (feature in listOf("rphf", "pref", "blwf", "pstf")) {
-            gsub.substitute(glyphs, script, null, listOf(listOf(feature)), perSyllable = PER_SYLLABLE, manualZwj = MANUAL_ZWJ)
+            gsub.substitute(glyphs, script, listOf(listOf(feature)), perSyllable = PER_SYLLABLE, manualZwj = MANUAL_ZWJ)
         }
         val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") +
             if (optionalLigatures) listOf("liga", "clig") else emptyList()
-        gsub.substitute(glyphs, script, null, listOf(presentation), manualZwj = MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, listOf(presentation), manualZwj = MANUAL_ZWJ)
         Syllables.mergeClusters(glyphs)
     }
 
@@ -101,7 +101,7 @@ internal object MyanmarShaper {
 
     /** The Myanmar category of [cp], from HarfBuzz's table for Unicode 17. */
     private fun category(cp: Int): Int = when (cp) {
-        0x00A0, in 0x1040..0x104B, in 0x1090..0x1099, in 0x2010..0x2015, 0x2022, in 0x25FB..0x25FE,
+        0x002D, in 0x0030..0x0039, 0x00A0, 0x00D7, in 0x1040..0x104B, in 0x1090..0x1099, in 0x2010..0x2015, 0x2022, in 0x25FB..0x25FE,
         in 0xA9F0..0xA9F9, in 0xAA74..0xAA76 -> GB
         in 0x1000..0x1003, in 0x1005..0x101A, in 0x101C..0x1020, 0x103F, 0x104E, 0x1050, 0x1051, in 0x105B..0x105D, 0x1061,
         0x1065, 0x1066, in 0x106E..0x1070, in 0x1075..0x1081, 0x108E, in 0xA9E0..0xA9E4, in 0xA9E7..0xA9EF,

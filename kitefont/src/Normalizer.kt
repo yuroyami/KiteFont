@@ -72,7 +72,7 @@ internal object Normalizer {
                 while (idx < end) decomposeCurrent(idx++, false)
             }
         }
-        if (allSimple) return Result(codes.toIntArray(), srcs.toIntArray())
+        if (allSimple && codes.size == n) return Result(codes.toIntArray(), srcs.toIntArray())
 
         // 2. Sort each run of marks by class, as HarfBuzz's insertion sort does.
         val classes = codes.map { CombiningClass.modified(it) }.toMutableList()

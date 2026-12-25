@@ -6,29 +6,22 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/**
- * A font keeps one copy of each glyph it has drawn: the path, not the boxed
- * points it was built from as well. Kept together they doubled what every
- * drawn glyph retained, about 4 KB against a 200 byte glyf record.
- */
+/** A font builds the path of a glyph once, and does not keep every glyph for ever. */
 class GlyphPathCacheTest {
 
     @Test
-    fun a_drawn_glyph_keeps_its_path_and_not_its_points() {
+    fun a_path_is_built_once() {
         val font = TrueTypeFont.parse(squareFont())
         val path = assertNotNull(font.outlinePath(1))
         assertTrue(path.segments.size >= 5, "a real square: move, lines, close")
-        assertSame(path, font.outlinePath(1), "the path is built once")
-        assertEquals(0, font.cachedOutlines, "the point form is not kept behind the path")
+        assertSame(path, font.outlinePath(1))
     }
 
     @Test
-    fun asking_for_the_points_still_caches_them() {
-        val font = TrueTypeFont.parse(squareFont())
-        assertNotNull(font.outline(1))
-        assertEquals(1, font.cachedOutlines)
-        assertNotNull(font.outlinePath(1))
-        assertEquals(1, font.cachedOutlines, "a path built from cached points adds nothing")
+    fun the_cache_has_a_limit() {
+        val cache = BoundedCache<Int, String>()
+        for (glyph in 0 until 3 * BoundedCache.LIMIT) assertEquals("$glyph", cache.getOrMake(glyph) { "$glyph" })
+        assertTrue(cache.size <= BoundedCache.LIMIT)
     }
 
     /** Glyph 1 is a 100-unit square: one contour, four on-curve points. */

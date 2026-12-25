@@ -30,6 +30,23 @@ The committed dumps in `<module>/api` record the public API. `./kotlin check abi
 
 The klib dump covers the native and web platforms. Compile each platform first, then run `./kotlin do updateKlibAbi` and `./kotlin check klibAbi`.
 
+## Docs
+
+The pages are in `docs`. Their longer code examples are copies of `samples/src/Guide.kt`. `./kotlin test -p jvm` runs them and checks the copies.
+
+The pictures in `docs/images` come from `samples/src/Pictures.kt`. After a change to the shapes or the places of glyphs, write the pictures again:
+
+```sh
+KITEFONT_RECORD_IMAGES=1 ./kotlin test -p jvm -m samples
+```
+
+Build the pages before you commit them:
+
+```sh
+pip install -r docs/requirements.txt
+mkdocs build --strict -d build/site
+```
+
 ## Versions
 
 - Kotlin: `settings.kotlin.version` in `library.module-template.yaml` and in each `build-plugins/*/module.yaml`.

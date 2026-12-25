@@ -13,6 +13,9 @@ package io.github.yuroyami.kitefont
 internal object SfntWriter {
 
     private const val SFNT_TRUETYPE = 0x00010000L
+
+    /** `OTTO`, the version of a font with CFF outlines (OpenType, Table Directory). */
+    private const val SFNT_CFF = 0x4F54544FL
     private const val CHECKSUM_MAGIC = 0xB1B0AFBAL
 
     /**
@@ -46,7 +49,7 @@ internal object SfntWriter {
         val out = ByteArray(pos)
 
         // sfnt header.
-        u32(out, 0, SFNT_TRUETYPE)
+        u32(out, 0, if ("CFF " in tables || "CFF2" in tables) SFNT_CFF else SFNT_TRUETYPE)
         val entrySelector = highBit(n)
         val searchRange = (1 shl entrySelector) * 16
         u16(out, 4, n)

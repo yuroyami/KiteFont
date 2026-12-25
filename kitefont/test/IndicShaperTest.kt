@@ -58,7 +58,7 @@ class IndicShaperTest {
 
     private fun shape(vararg cps: Int): List<Int> {
         val glyphs = cps.mapIndexed { i, cp -> GsubGlyph(if (cp < 0x2000) cp - 0x900 else 0x7F, i) }.toMutableList()
-        IndicShaper.shape(gsub, "dev2", glyphs, cps, { cp -> if (cp == 0x25CC) 0x7E else if (cp < 0x2000) cp - 0x900 else 0x7F }, optionalLigatures = true)
+        IndicShaper.shape(GsubRun(gsub, null, cps.size), "dev2", glyphs, cps, { cp -> if (cp == 0x25CC) 0x7E else if (cp < 0x2000) cp - 0x900 else 0x7F }, optionalLigatures = true)
         return glyphs.map { it.gid }
     }
 

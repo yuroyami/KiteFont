@@ -17,6 +17,11 @@ permissions:
 env:
   KOTLIN_CLI_NO_WELCOME_BANNER: 1
 
+# Two releases at once wait for each other, and none is stopped halfway through an upload.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
   publish:
     name: Publish to Maven Central
@@ -27,6 +32,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The whole history, to check that the commit is on main.
+          fetch-depth: 0
 
       - name: Install the Android SDK platform
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0"'
@@ -42,8 +49,18 @@ jobs:
             exit 1
           fi
 
+      - name: Check that the commit is on main
+        if: ${{ github.event_name == 'release' }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::the released commit is not on main"
+            exit 1
+          fi
+
+      # One platform of each compiler: JVM, WebAssembly and native. The toolchain has no test task for js.
       - name: Test
-        run: ./kotlin test -p jvm -m kitefont
+        run: |
+          for platform in jvm wasmJs macosArm64; do ./kotlin test -p "$platform" -m kitefont; done
 
       # The toolchain starts one 3 GB compiler for each native task with no limit, so each call compiles one platform.
       - name: Compile every platform, one at a time

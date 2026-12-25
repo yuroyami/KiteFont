@@ -23,7 +23,7 @@ class KiteShaperTest {
         assertTrue(lines.size >= 48, "the file holds ${lines.size} words")
         for ((name, rows) in lines.map { it.split('\t') }.groupBy { it[0] }) {
             val shaper = KiteShaper(testFont(name))
-            val scale = 1000.0 / shaper.unitsPerEm
+            val scale = 1000.0 / shaper.font.unitsPerEm
             for ((_, word, glyphs) in rows) {
                 val expected = read(glyphs)
                 var pen = 0

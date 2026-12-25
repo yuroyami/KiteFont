@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
-First version. Nothing is published yet.
+The first release.
 
-- `KiteFont` reads TrueType, OpenType and collection files: metrics, glyph ids, advances, kerning and outlines.
-- `KiteShaper` turns a string into placed glyphs: right-to-left text, Arabic, Indic, Khmer, Myanmar and other scripts,
-  ligatures, kerning and marks.
-- `TrueTypeSubsetter` and `CffSubsetter` write a font that holds only the glyphs in use.
+- `KiteFont` reads TrueType and OpenType fonts and gives their metrics, glyphs and outlines.
+- `KiteShaper` shapes a line of text, with ligatures, kerning, marks and both directions.
+- `KiteFont.subset` writes a smaller font for a file that embeds it, such as a PDF.
+
+[What is supported](docs/supported.md) lists the scripts, the platforms and the limits.

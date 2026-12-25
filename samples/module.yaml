@@ -1,0 +1,13 @@
+# The code and the pictures of the docs. The pages in docs/ include these functions, and the tests run them.
+# Not published.
+product: jvm/lib
+
+dependencies:
+  - //kitefont
+
+settings:
+  kotlin:
+    version: 2.5.0
+  jvm:
+    jdk:
+      version: 25

@@ -1,7 +1,7 @@
 package io.github.yuroyami.kitefont
 
 /**
- * The cursive joining of Arabic and Syriac, after the Arabic shaper of HarfBuzz 14.4:
+ * The cursive joining of Arabic and Syriac, after the Arabic shaper of HarfBuzz:
  * the contextual form of each letter from its joining type and those of its neighbours. The
  * caller then applies the GSUB feature of each form, such as `init` or `fina`.
  *

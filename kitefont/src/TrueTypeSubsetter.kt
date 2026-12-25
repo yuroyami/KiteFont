@@ -1,20 +1,13 @@
 package io.github.yuroyami.kitefont
 
 /**
- * Produces a subset TrueType font containing only the glyphs a document uses
- * (plus their composite-glyph dependencies and `.notdef`).
+ * Makes a TrueType font that holds only some glyphs of a font, with the glyphs that they are
+ * composed of and the missing glyph. The glyphs get new ids, see [Subset.oldToNew].
  *
- * Glyphs are renumbered to a dense 0..N-1 range, so the caller must map the
- * original glyph ids to the new ones. [Subset.oldToNew] exposes that map, and the
- * embedder turns it into a PDF `/CIDToGIDMap` stream (the content stream keeps the
- * *original* glyph ids as codes, and the map redirects them to the subset).
- *
- * Rebuilds `glyf` (composite child references renumbered in place), `loca`
- * (long format), and `hmtx`; copies and patches `head`/`maxp`/`hhea`; and drops
- * everything else (a CIDFontType2 with an Identity encoding + `/CIDToGIDMap`
- * needs no `cmap`/`name`/`post`). Assembly + checksums are [SfntWriter]'s job.
+ * It writes `glyf`, `loca` and `hmtx` again, patches `head`, `maxp` and `hhea`, and copies the
+ * tables of [COPY_VERBATIM]. The result has no `cmap`, so a caller finds its glyphs by id.
  */
-public object TrueTypeSubsetter {
+internal object TrueTypeSubsetter {
 
     // Tables copied unchanged when present (no glyph-id-indexed data, so safe).
     // NOT cmap (maps Unicode→old gid, which renumbering invalidates) and NOT post
@@ -28,9 +21,10 @@ public object TrueTypeSubsetter {
     // so a verbatim copy is safe.
     private val COPY_VERBATIM = listOf("name", "OS/2", "cvt ", "fpgm", "prep")
 
-    public class Subset(public val fontBytes: ByteArray, public val oldToNew: Map<Int, Int>)
+    class Subset(val fontBytes: ByteArray, val oldToNew: Map<Int, Int>)
 
-    public fun subset(font: TrueTypeFont, usedGids: Set<Int>): Subset {
+    fun subset(font: TrueTypeFont, usedGids: Set<Int>): Subset {
+        require(font.hasTable("glyf")) { "the font has no TrueType outlines" }
         // 1. Transitive glyph closure, always including .notdef (gid 0). Gid 0 is
         //    queued like any other seed (not pre-added to the closure) so that its
         //    own composite children, if .notdef is a composite glyph, are pulled
@@ -98,10 +92,7 @@ public object TrueTypeSubsetter {
             "loca" to locaBytes.toByteArray(),
             "glyf" to glyf.toByteArray(),
         )
-        // Copy name/OS/2/post verbatim when present. PDF rendering does not need them
-        // (the PDF drives glyphs via /CIDToGIDMap, not the font's cmap), but their
-        // offsets are self-relative so copying is safe, and it keeps the embedded
-        // program acceptable to stricter consumers that expect a font name.
+        // Offsets inside these tables count from the table, so a copy stays valid.
         for (tag in COPY_VERBATIM) font.rawTable(tag)?.let { out[tag] = it }
 
         return Subset(SfntWriter.assemble(out), oldToNew)

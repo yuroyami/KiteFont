@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /** GPOS pair kerning, read directly and from behind an Extension lookup. */
-class OpenTypeKernTest {
+class PairPositioningTest {
 
     private class Bytes {
         val out = ArrayList<Byte>()
@@ -33,35 +33,42 @@ class OpenTypeKernTest {
         val b = Bytes()
         b.u16(1); b.u16(0)
         b.u16(10)          // ScriptList
-        b.u16(12)          // FeatureList
-        b.u16(26)          // LookupList
-        b.u16(0)           // ScriptList at 10: no scripts
-        // FeatureList at 12: kern, at offset 8 from it.
+        b.u16(30)          // FeatureList
+        b.u16(44)          // LookupList
+        // ScriptList at 10: DFLT, whose default language system has feature 0.
+        b.u16(1); b.u32(0x44464C54L); b.u16(8)
+        b.u16(4); b.u16(0)
+        b.u16(0); b.u16(0xFFFF); b.u16(1); b.u16(0)
+        // FeatureList at 30: kern, at offset 8 from it.
         b.u16(1); b.u32(0x6B65726EL); b.u16(8)
         b.u16(0); b.u16(1); b.u16(0)      // Feature: no params, lookup 0
-        // LookupList at 26: one lookup at offset 4.
+        // LookupList at 44: one lookup at offset 4.
         b.u16(1); b.u16(4)
-        // Lookup at 30: [type], [flags], one subtable at offset 8.
+        // Lookup at 48: [type], [flags], one subtable at offset 8.
         b.u16(type); b.u16(flags); b.u16(1); b.u16(8)
         b.out += subtable.out
         return b.out.toByteArray()
     }
 
+    private fun font(type: Int, subtable: Bytes, flags: Int = 0) = assertNotNull(OpenTypeGpos.from(gpos(type, subtable, flags), Gdef.NONE))
+
+    /** The advance after glyph 1 when a mark, glyph 9, stands between it and glyph 2. */
+    private fun acrossAMark(gpos: OpenTypeGpos): Int {
+        val at = OpenTypeGpos.Placement(IntArray(3), IntArray(3), IntArray(3))
+        gpos.position(listOf(GsubGlyph(1, 0), GsubGlyph(9, 1, isMark = true), GsubGlyph(2, 2)), at, "latn", null, rightToLeft = false)
+        return at.advance[0]
+    }
+
     @Test
     fun pairKerningReadsFromALookupOfType2() {
-        val kern = assertNotNull(OpenTypeKern.from(null, gpos(2, pairPos(-80))))
-        assertEquals(-80, kern.between(1, 2))
+        assertEquals(-80, font(2, pairPos(-80)).kerning(1, 2))
+        assertEquals(0, font(2, pairPos(-80)).kerning(2, 1))
     }
 
     @Test
     fun onlyALookupThatIgnoresMarksKernsAcrossThem() {
-        val stops = assertNotNull(OpenTypeKern.from(null, gpos(2, pairPos(-80))))
-        assertEquals(0, stops.pastMarks(1, 2))
-        assertEquals(-80, stops.withMarks(1, 2))
-        val reaches = assertNotNull(OpenTypeKern.from(null, gpos(2, pairPos(-80), flags = 0x0008)))
-        assertEquals(-80, reaches.pastMarks(1, 2))
-        assertEquals(0, reaches.withMarks(1, 2))
-        assertEquals(-80, reaches.between(1, 2))
+        assertEquals(0, acrossAMark(font(2, pairPos(-80))))
+        assertEquals(-80, acrossAMark(font(2, pairPos(-80), flags = 0x0008)))
     }
 
     @Test
@@ -69,7 +76,6 @@ class OpenTypeKernTest {
         // OpenType 1.9, GPOS Lookup Type 9: format 1, the real type 2, and a 32-bit offset from the extension subtable.
         val ext = Bytes().apply { u16(1); u16(2); u32(8) }
         ext.out += pairPos(-80).out
-        val kern = assertNotNull(OpenTypeKern.from(null, gpos(9, ext)), "a type 9 lookup wrapping type 2")
-        assertEquals(-80, kern.between(1, 2))
+        assertEquals(-80, font(9, ext).kerning(1, 2))
     }
 }

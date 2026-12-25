@@ -1,30 +1,83 @@
-# KiteFont
+# Get started
 
-KiteFont reads fonts, shapes text and gives glyph outlines, in plain Kotlin on every Kotlin Multiplatform target.
-Nothing is published to Maven Central yet.
+KiteFont turns text into glyphs with places and outlines. A *glyph* is one shape in a font. It can stand for a letter, a part of a letter or several letters.
 
-## Use it
+![The words office, سلام and हिन्दी as outlines on one baseline](images/hero-light.svg#only-light)
+![The words office, سلام and हिन्दी as outlines on one baseline](images/hero-dark.svg#only-dark)
+
+## Install
+
+=== "Gradle"
+
+    ```kotlin
+    commonMain.dependencies {
+        implementation("io.github.yuroyami:kitefont:0.1.0")
+    }
+    ```
+
+=== "Kotlin Toolchain"
+
+    ```yaml
+    dependencies:
+      - io.github.yuroyami:kitefont:0.1.0
+    ```
+
+## Load a font
+
+`KiteFont.parse` takes the bytes of a `.ttf`, `.otf` or `.ttc` file:
+
+=== "JVM"
+
+    ```kotlin
+    val font = KiteFont.parse(File("NotoSerif-Regular.otf").readBytes())
+    ```
+
+=== "Android"
+
+    ```kotlin
+    val bytes = context.assets.open("NotoSerif-Regular.otf").use { it.readBytes() }
+    val font = KiteFont.parse(bytes)
+    ```
+
+=== "Compose resources"
+
+    ```kotlin
+    // in a coroutine
+    val font = KiteFont.parse(Res.readBytes("files/NotoSerif-Regular.otf"))
+    ```
+
+Keep the font and use it again. It remembers the outlines that it drew last, and threads can share it.
+
+Bytes that are not a font throw a `FontFormatException`. `KiteFont.parseOrNull` gives null instead.
+
+## Shape a line
+
+`KiteShaper` turns a string into a `ShapedLine`:
 
 ```kotlin
-val font = KiteFont.parse(fontBytes)
-val line = KiteShaper(font).shape("AVATAR")
-val scale = 16.0 / font.unitsPerEm // 16 px text
+val line = KiteShaper(font).shape("office", size = 100.0)
 
 for (glyph in line.glyphs) {
-    val outline = font.outline(glyph.gid) // a KitePath in font units, y up
-    // draw the outline at (glyph.x, glyph.y) * 16 / 1000
+    println("${glyph.text} at ${glyph.x}")
 }
 ```
 
-## What it does
+```text
+o at 0.0
+ffi at 57.7
+c at 157.9
+e at 207.1
+```
 
-- **Files:** TrueType, OpenType with CFF or CFF2 outlines, and collections (`.ttc`). A CFF2 variable font draws its default instance. WOFF files are not supported.
-- **Shaping:** ligatures, kerning, marks, Arabic joining, and the Indic, Khmer, Myanmar and Universal shapers. The tests compare words in 13 scripts with HarfBuzz.
-- **Direction:** the bidirectional algorithm of Unicode 17 (UAX #9).
-- **Subsets:** a smaller font file with only the glyphs in use, for documents that embed fonts.
+Six letters give four glyphs, because Noto Serif has one glyph for *ffi*. Another font gives other numbers.
 
-Hinting, color glyphs and other variation instances are not supported.
+| Property | Meaning |
+|---|---|
+| `gid` | The number of the glyph in the font |
+| `text` | The characters that the glyph stands for |
+| `x`, `y` | The place of the glyph |
+| `advance` | The width that the glyph takes on the line |
 
-## Platforms
+Every number is in the unit of `size`. Pass the text size in pixels and you get pixels.
 
-JVM, Android, iOS, macOS, tvOS, watchOS, Linux, Windows, Android Native, JS and Wasm (browser and WASI).
+Next: [draw the glyphs](draw-text.md).

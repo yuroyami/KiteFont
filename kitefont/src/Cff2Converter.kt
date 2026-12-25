@@ -5,20 +5,17 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
- * A CFF2 program (OpenType 1.8) written as a CFF program of the first version, so a PDF can
- * embed it as `CIDFontType0C`, which every reader draws.
+ * Writes a CFF2 program (OpenType 1.8) as a CFF program of the first version, which more readers know.
  *
  * A CFF2 charstring may hold `blend` and `vsindex`, which no CFF reader knows, so each glyph is
- * written again from its outline at the font's default instance: one `rmoveto`, `rlineto` and
- * `rrcurveto` for each segment, and `endchar` (Adobe Technical Note 5177, Type 2 charstrings).
- * A quadratic segment becomes the cubic it equals. Hints and subroutines are dropped, as the
- * subsetter drops hints; widths come from the font's `hmtx`, as a PDF's `/W` gives them. The
- * result is CID-keyed with the identity ordering, each CID its glyph id, as [CffSubsetter] writes.
+ * written again from its outline at the default instance (Adobe Technical Note 5177). A quadratic
+ * segment becomes the cubic it equals. Hints, subroutines and widths are dropped. The result is
+ * CID-keyed, and the CID of each glyph is its glyph id.
  */
-public object Cff2Converter {
+internal object Cff2Converter {
 
     /** [cff2] at its default instance as a CFF program, its glyphs in the same order. */
-    public fun toCff(cff2: CffFont): ByteArray {
+    fun toCff(cff2: CffFont): ByteArray {
         val n = cff2.numGlyphs.coerceAtLeast(1)
         val charStrings = List(n) { gid -> charString(cff2.outline(gid)) }
 
@@ -42,6 +39,7 @@ public object Cff2Converter {
         }.toByteArray()
         fun topDict(charsetOff: Int, charStringsOff: Int, fdArrayOff: Int, fdSelectOff: Int): ByteArray = ByteArrayBuilder(48).apply {
             append(dictInt(391)); append(dictInt(392)); append(dictInt(0)); append(op(0x0C1E)) // ROS
+            append(CffSubsetter.fontMatrix(cff2.unitsPerEm))
             append(dictInt(n)); append(op(0x0C22))                                              // CIDCount
             append(int5(charsetOff)); append(op(15))
             append(int5(charStringsOff)); append(op(17))
@@ -71,9 +69,10 @@ public object Cff2Converter {
         return out.toByteArray()
     }
 
-    /** A Type 2 charstring that draws [path], in the program's units, with no width and no hints. */
-    internal fun charString(path: KitePath?): ByteArray {
+    /** A Type 2 charstring that draws [path], in the program's units, with no hints. [width] is the advance minus the nominal width, or null for the default width. */
+    internal fun charString(path: KitePath?, width: Double? = null): ByteArray {
         val out = ByteArrayBuilder(64)
+        if (width != null) num(out, width)
         var x = 0.0
         var y = 0.0
         if (path != null) for (s in path.segments) when (s) {

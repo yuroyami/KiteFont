@@ -2,7 +2,7 @@ package io.github.yuroyami.kitefont
 
 /**
  * The Bidi_Mirroring_Glyph of each character that has one: the character that draws
- * its mirror image, such as `)` for `(`. Dumped from the Unicode 17 tables of HarfBuzz 14.4,
+ * its mirror image, such as `)` for `(`. Dumped from the Unicode 17 tables of HarfBuzz,
  * which its gen-ucd-table.py builds from BidiMirroring.txt.
  */
 internal object BidiMirroring {

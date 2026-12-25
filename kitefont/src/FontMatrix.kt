@@ -17,16 +17,15 @@ internal fun fontMatrixOf(values: List<Double>?): KiteMatrix? {
 }
 
 /**
- * The map from a font program's own units to PDF glyph space, where an em is 1000
- * units (ISO 32000-1, 9.2.4). It is [fontMatrix] scaled by 1000, or null when that is
- * the identity, as it is for the default matrix.
+ * The map from the units of a FontDict to [unitsPerEm] units an em, or null when they are the
+ * same. Fonts write their matrix with few digits, so a difference below a ten thousandth counts as none.
  */
-internal fun glyphSpaceMatrix(fontMatrix: KiteMatrix?): KiteMatrix? {
+internal fun unitMatrix(fontMatrix: KiteMatrix?, unitsPerEm: Int): KiteMatrix? {
     val m = fontMatrix ?: return null
-    val g = KiteMatrix(m.a * 1000, m.b * 1000, m.c * 1000, m.d * 1000, m.e * 1000, m.f * 1000)
-    val identity = abs(g.a - 1) < 1e-9 && abs(g.d - 1) < 1e-9 && abs(g.b) < 1e-9 && abs(g.c) < 1e-9 &&
-        abs(g.e) < 1e-6 && abs(g.f) < 1e-6
-    return g.takeUnless { identity }
+    val u = unitsPerEm.toDouble()
+    val g = KiteMatrix(m.a * u, m.b * u, m.c * u, m.d * u, m.e * u, m.f * u)
+    val same = abs(g.a - 1) < 1e-4 && abs(g.d - 1) < 1e-4 && abs(g.b) < 1e-4 && abs(g.c) < 1e-4 && abs(g.e) < 1e-2 && abs(g.f) < 1e-2
+    return g.takeUnless { same }
 }
 
 /** This path with every point mapped through [m]. */

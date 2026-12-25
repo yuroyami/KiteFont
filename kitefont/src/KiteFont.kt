@@ -1,5 +1,6 @@
 package io.github.yuroyami.kitefont
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
 
 /**
@@ -14,13 +15,13 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
  * ```
  */
 public class KiteFont private constructor(
-    /** The tables of the font file, for a caller that needs more than this class gives. */
-    public val tables: TrueTypeFont,
+    internal val tables: TrueTypeFont,
     /** The CFF outlines, or null for a font with TrueType outlines. */
-    public val cff: CffFont?,
-    private val kern: OpenTypeKern?,
+    internal val cff: CffFont?,
     internal val gsub: OpenTypeGsub?,
-    private val marks: OpenTypeMarks?,
+    internal val gpos: OpenTypeGpos?,
+    internal val kernTable: KernTable?,
+    internal val gdef: Gdef,
 ) {
     public val unitsPerEm: Int get() = tables.unitsPerEm
 
@@ -47,59 +48,89 @@ public class KiteFont private constructor(
     public fun advance(glyph: Int): Int = tables.advanceWidth(glyph)
 
     /** The shape of [glyph], or null for a glyph with no outline, such as a space, and for a broken one. */
-    public fun outline(glyph: Int): KitePath? = tables.outlinePath(glyph) ?: cff?.outline(glyph)
+    public fun outline(glyph: Int): KitePath? = (if (cff != null) cff.outline(glyph) else tables.outlinePath(glyph))?.takeUnless { it.isEmpty() }
 
-    /** The change of the space between [left] and [right], from the `kern` or `GPOS` table. */
-    public fun kerning(left: Int, right: Int): Int = kern?.between(left, right) ?: 0
+    /** [outline] at the font size [size], in the unit of [size]. */
+    public fun outline(glyph: Int, size: Double): KitePath? {
+        val scale = size / unitsPerEm
+        return outline(glyph)?.mappedBy(KiteMatrix(scale, 0.0, 0.0, scale, 0.0, 0.0))
+    }
 
-    /** The kerning of two letters that skips the marks between them, see [OpenTypeKern.pastMarks]. */
-    internal fun kerningPastMarks(left: Int, right: Int): Int = kern?.pastMarks(left, right) ?: 0
+    /**
+     * A smaller font that holds only [glyphs], for a file that embeds the font, such as a PDF. Glyph
+     * ids change, see [FontSubset.glyphIds].
+     *
+     * @throws FontFormatException when the font has no outlines, as some emoji fonts, or damaged ones.
+     */
+    @Throws(FontFormatException::class)
+    public fun subset(glyphs: Set<Int>): FontSubset {
+        if (cff != null) return CffSubsetter.subset(cff, glyphs).let { FontSubset(it.cff, FontSubset.Format.CFF, it.oldToNew) }
+        if (!tables.hasTable("glyf")) throw FontFormatException("the font has no outlines")
+        return TrueTypeSubsetter.subset(tables, glyphs).let { FontSubset(it.fontBytes, FontSubset.Format.TRUE_TYPE, it.oldToNew) }
+    }
 
-    /** The kerning of two neighbours, marks included, see [OpenTypeKern.withMarks]. */
-    internal fun kerningWithMarks(left: Int, right: Int): Int = kern?.withMarks(left, right) ?: 0
+    /** The bytes of the table [tag] of the file, such as `name` or `OS/2`, or null when the font has none. */
+    public fun table(tag: String): ByteArray? = tables.optionalTable(tag)
 
-    internal fun isMark(glyph: Int): Boolean = marks?.isMark(glyph) == true
+    /**
+     * The change of the space between the glyphs [left] and [right], from the `GPOS` or the `kern`
+     * table. [KiteShaper] applies it, and the kerning that depends on more than two glyphs.
+     */
+    public fun kerning(left: Int, right: Int): Int = gpos?.kerning(left, right)?.takeIf { it != 0 } ?: kernTable?.between(left, right) ?: 0
 
     internal fun gidFor(codePoint: Int): Int = glyphId(codePoint)
 
     /** The glyph of [codePoint] followed by the variation selector [selector], or 0 when the font lists none. */
     internal fun variationGidFor(codePoint: Int, selector: Int): Int = tables.glyphIdForVariation(codePoint, selector)
 
-    /** Where [mark] goes on [base], or null. */
-    internal fun markOffset(base: Int, mark: Int, plan: OpenTypeMarks.Plan?): Pair<Double, Double>? = marks?.offset(base, mark, plan)
-
-    /** The mark lookups for a text of [script] and [language]. */
-    internal fun marksPlan(script: String?, language: String?): OpenTypeMarks.Plan? = marks?.plan(script, language)
-
-    /** The offset of [mark] and the index in [below], nearest first, of the mark it stacks on. */
-    internal fun markStack(below: IntArray, mark: Int, plan: OpenTypeMarks.Plan?): Pair<Pair<Double, Double>, Int>? =
-        marks?.stackOffset(below, mark, plan)
-
-    /** Where [mark] goes on [component] of the ligature [lig], or null. */
-    internal fun markLigatureOffset(lig: Int, mark: Int, component: Int, plan: OpenTypeMarks.Plan?): Pair<Double, Double>? =
-        marks?.ligatureOffset(lig, mark, component, plan)
-
     public companion object {
         /**
-         * Reads a `.ttf` or `.otf` file. A collection (`.ttc`) gives face [faceIndex]. WOFF files are not supported.
+         * Reads a `.ttf` or `.otf` file. A collection (`.ttc`) gives face [faceIndex], see [faceCount].
+         * WOFF files are not supported. The font keeps [bytes], so do not change the array afterwards.
          *
-         * @throws FontFormatException when [bytes] are no font.
+         * @throws FontFormatException when [bytes] are no font, or have no face [faceIndex].
          */
+        @Throws(FontFormatException::class)
         public fun parse(bytes: ByteArray, faceIndex: Int = 0): KiteFont {
-            val face = if (isCollection(bytes)) TrueTypeFont.extractFace(bytes, faceIndex) else bytes
-            val tables = TrueTypeFont.parse(face)
-            val cff = if (tables.rawTable("glyf") != null) null else (tables.rawTable("CFF ") ?: tables.rawTable("CFF2"))?.let(CffFont::parse)
-            val gpos = tables.rawTable("GPOS")
-            val gdef = tables.rawTable("GDEF")
+            val tables = TrueTypeFont.parse(bytes, faceIndex)
+            // The bounds of the outlines count, the glyphs are read when they are drawn.
+            val cff = if (tables.hasTable("glyf")) null else (tables.rawTable("CFF ") ?: tables.rawTable("CFF2"))?.let { CffFont.parse(it, tables.unitsPerEm) }
+            val gdef = Gdef.from(tables.optionalTable("GDEF"))
             return KiteFont(
                 tables, cff,
-                kern = OpenTypeKern.from(tables.rawTable("kern"), gpos),
-                gsub = OpenTypeGsub.from(tables.rawTable("GSUB"), gdef),
-                marks = OpenTypeMarks.from(gpos, gdef),
+                gsub = OpenTypeGsub.from(tables.optionalTable("GSUB"), gdef),
+                gpos = OpenTypeGpos.from(tables.optionalTable("GPOS"), gdef),
+                kernTable = KernTable.from(tables.optionalTable("kern")),
+                gdef = gdef,
             )
         }
 
-        private fun isCollection(bytes: ByteArray): Boolean =
-            bytes.size >= 4 && bytes.decodeToString(0, 4) == "ttcf"
+        /** [parse], or null when [bytes] are no font. */
+        public fun parseOrNull(bytes: ByteArray, faceIndex: Int = 0): KiteFont? = try {
+            parse(bytes, faceIndex)
+        } catch (e: FontFormatException) {
+            null
+        }
+
+        /** The number of fonts in [bytes]: 1 for a `.ttf` or `.otf` file, more for a collection. */
+        public fun faceCount(bytes: ByteArray): Int = TrueTypeFont.faceCount(bytes)
+    }
+}
+
+/** The font that [KiteFont.subset] makes. */
+public class FontSubset internal constructor(
+    /** The font, in [format]. */
+    public val bytes: ByteArray,
+    public val format: Format,
+    /** The glyph id in the subset of each glyph id of the original font. The missing glyph, 0, stays 0. */
+    public val glyphIds: Map<Int, Int>,
+) {
+    /** What [bytes] hold. */
+    public enum class Format {
+        /** A `.ttf` file, from a font with TrueType outlines. A PDF embeds it as `FontFile2`. */
+        TRUE_TYPE,
+
+        /** A CID-keyed CFF program with no font file around it. A PDF embeds it as `FontFile3` of the subtype `CIDFontType0C`. */
+        CFF,
     }
 }

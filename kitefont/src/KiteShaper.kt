@@ -3,173 +3,189 @@ package io.github.yuroyami.kitefont
 /**
  * Shapes text in one font: it turns a string into glyphs with their places.
  *
- * [shape] resolves the bidi levels of the text by UAX #9 and orders it for display. It runs each
- * word through the font's GSUB with the shaper of its script, Arabic joining forms included,
- * attaches marks by their GPOS anchors and kerns adjacent glyphs. The glyphs come back from the
- * left, each at its place on the line, with the text it stands for, so the logical string can be
- * rebuilt from them.
+ * [shape] resolves the bidi levels of the text by UAX #9 and splits it into runs of one script and
+ * one direction. Each run goes through the font's GSUB with the shaper of its script, Arabic
+ * joining forms included. GPOS then places the marks and kerns the glyphs. The glyphs come back
+ * from the left, each at its place on the line, with the text it stands for.
  *
  * ```kotlin
  * val shaper = KiteShaper(KiteFont.parse(fontBytes))
- * val line = shaper.shape("سلام")       // four glyphs, joined, drawn right to left
+ * val line = shaper.shape("سلام", size = 16.0)       // four glyphs, joined, drawn right to left
  * ```
+ *
+ * Threads can share one shaper.
  */
 public class KiteShaper(
     /** The font that gives the glyphs. */
     public val font: KiteFont,
 ) {
-    private val face: KiteFont get() = font
-
-    /** The font's units per em. */
-    public val unitsPerEm: Int get() = face.unitsPerEm
-
-    /** The font's ascent above the baseline in thousandths of an em, see [KiteFont.ascent]. */
-    public val ascent: Double get() = font.ascent * 1000.0 / unitsPerEm
-
-    /** The font's descent below the baseline in thousandths of an em, a positive number, see [KiteFont.descent]. */
-    public val descent: Double get() = font.descent * 1000.0 / unitsPerEm
-
-    /** The glyph id of [codePoint] by the font's `cmap`, 0 when it has none. */
-    public fun glyphId(codePoint: Int): Int = face.gidFor(codePoint)
-
     /**
-     * [text] as one line of glyphs. [rightToLeft] sets the paragraph direction; null takes it
-     * from the first strong character (UAX #9, rules P2 and P3). [language], a BCP 47 tag, picks
-     * the font's mark lookups for it. A line break or tab is drawn as a space.
+     * [text] as one line of glyphs at the font size [size]. All numbers of the result are in the
+     * unit of [size]. A line break or a tab is drawn as a space.
+     *
+     * ```kotlin
+     * shaper.shape("ţară", size = 16.0) { language = "ro" }
+     * ```
      */
-    public fun shape(text: String, rightToLeft: Boolean? = null, language: String? = null): ShapedLine {
+    public fun shape(text: String, size: Double, options: ShapeOptions.() -> Unit = {}): ShapedLine {
+        val asked = ShapeOptions().apply(options)
+        // One rounding for each number, so that 2071 units at size 100 are 207.1.
+        val em = font.unitsPerEm
+        fun scaled(units: Double) = units * size / em
+        fun scaled(units: Long) = units * size / em
         val cps = codePoints(text)
         val starts = IntArray(cps.size + 1)
-        run { var u = 0; for (i in cps.indices) { starts[i] = u; u += if (cps[i] >= 0x10000) 2 else 1 }; starts[cps.size] = u }
-        val paraLevel = when (rightToLeft) { true -> 1; false -> 0; null -> Bidi.baseLevel(cps) }
-        if (cps.isEmpty()) return ShapedLine(text, emptyList(), 0.0, paraLevel == 1)
-        val levels = Bidi.lineLevels(cps, Bidi.resolveLevels(cps, paraLevel), paraLevel)
+        for (i in cps.indices) starts[i + 1] = starts[i] + if (cps[i] >= 0x10000) 2 else 1
+        val paraLevel = when (asked.rightToLeft) { true -> 1; false -> 0; null -> Bidi.baseLevel(cps) }
+        val levels = if (cps.isEmpty()) IntArray(0) else Bidi.lineLevels(cps, Bidi.resolveLevels(cps, paraLevel), paraLevel)
+        for (i in cps.indices) if (cps[i] == '\t'.code || cps[i] == '\n'.code || cps[i] == '\r'.code) cps[i] = ' '.code
 
-        // Each word shapes alone, in logical order: a run of one level that no space breaks.
         val logical = ArrayList<Placed>(cps.size)
+        val scripts = scripts(cps)
+        val language = asked.language?.let { OpenTypeLanguage.tagOf(it) }
         var i = 0
         while (i < cps.size) {
-            if (isSpace(cps[i])) {
-                logical += Placed(face.gidFor(' '.code), advance(face.gidFor(' '.code)), i, i + 1, levels[i])
-                i++
-                continue
-            }
             var end = i + 1
-            while (end < cps.size && !isSpace(cps[end]) && levels[end] == levels[i]) end++
-            shapeWord(cps, i, end, levels[i], logical, language)
+            while (end < cps.size && levels[end] == levels[i] && scripts[end] == scripts[i]) end++
+            shapeRun(cps.copyOfRange(i, end), i, levels[i], language, asked.ligatures, logical)
             i = end
         }
+        // The text of a character that draws nothing goes with the glyph before it, or at the start of the line with the one after it.
+        val told = logical.filter { !it.invisible && it.textEnd > it.textStart }.sortedBy { it.textStart }
+        for ((k, g) in told.withIndex()) {
+            if (k == 0) g.textStart = 0
+            g.textEnd = if (k + 1 < told.size) told[k + 1].textStart else cps.size
+        }
 
-        // The line in display order: glyphs of the same level keep their order, and each run at an odd level turns round.
-        val glyphLevels = IntArray(logical.size) { logical[it].level }
-        val order = Bidi.reorderVisually(glyphLevels)
+        val order = Bidi.reorderVisually(IntArray(logical.size) { logical[it].level })
         val out = ArrayList<ShapedGlyph>(logical.size)
-        val xs = DoubleArray(logical.size)
-        var pen = 0.0
+        // Font units, so that rounding does not add up along the line.
+        var pen = 0L
         for (k in order) {
             val g = logical[k]
-            val base = g.base
-            xs[k] = if (base != null) Double.NaN else pen
+            if (!g.invisible) {
+                val from = starts[g.textStart]
+                val to = starts[g.textEnd]
+                out += ShapedGlyph(g.gid, scaled(pen + g.dx), scaled(g.dy.toLong()), scaled(g.advance.toLong()), from, to, text.substring(from, to), g.level % 2 == 1)
+            }
             pen += g.advance
         }
-        // A mark sits at its base, wherever the line put the base.
-        for (k in order) {
-            val g = logical[k]
-            val base = g.base ?: continue
-            xs[k] = xs[base].takeIf { !it.isNaN() } ?: 0.0
-            xs[k] += g.dx
-        }
-        for (k in order) {
-            val g = logical[k]
-            if (g.invisible) continue
-            val text = if (g.textEnd > g.textStart) text.substring(starts[g.textStart], starts[g.textEnd]).let { if (it.any { c -> c == '\n' || c == '\t' || c == '\r' }) " " else it } else ""
-            out += ShapedGlyph(g.gid, xs[k], g.dy, g.advance, starts[g.textStart], starts[g.textEnd.coerceAtLeast(g.textStart)], text, g.level % 2 == 1)
-        }
-        return ShapedLine(text, out, pen, paraLevel == 1)
+        return ShapedLine(text, out, scaled(pen), scaled(font.ascent), scaled(font.descent), paraLevel == 1)
     }
 
-    /** A glyph in logical order while the line is shaped. */
+    /** A glyph in logical order while the line is shaped, in font units. */
     private class Placed(
-        val gid: Int, var advance: Double, val textStart: Int, val textEnd: Int, val level: Int,
-        /** The logical index of the glyph a mark attaches to, or null. */
-        var base: Int? = null, var dx: Double = 0.0, var dy: Double = 0.0, val invisible: Boolean = false,
-        val glyph: GsubGlyph? = null,
+        val gid: Int, val dx: Int, val dy: Int, val advance: Int, var textStart: Int, var textEnd: Int, val level: Int, val invisible: Boolean,
     )
 
-    private fun shapeWord(cps: IntArray, start: Int, end: Int, level: Int, out: MutableList<Placed>, language: String?) {
-        val word = cps.copyOfRange(start, end)
-        val gids = IntArray(word.size) { face.gidFor(word[it]) }
-        val gsub = face.gsub ?: OpenTypeGsub.EMPTY
-        val script = TextShaper.script(word, gsub)
-        val forms = if (ArabicJoining.hasArabic(word)) ArabicJoining.forms(word) else null
+    /** Shapes [run], characters of one script and one direction that start at [start] of the line, into [out]. */
+    private fun shapeRun(run: IntArray, start: Int, level: Int, language: String?, ligatures: Boolean, out: MutableList<Placed>) {
+        val gsub = font.gsub ?: OpenTypeGsub.EMPTY
+        val gpos = font.gpos
+        val script = TextShaper.script(run, gsub)
+        val forms = if (ArabicJoining.hasArabic(run)) ArabicJoining.forms(run) else null
         val rtl = level % 2 == 1
-        val glyphs = TextShaper.shape(face, gsub, script, word, gids, forms, optionalLigatures = true, rtl = BooleanArray(word.size) { rtl })
-        val first = out.size
-        for ((j, g) in glyphs.withIndex()) {
-            val leads = j == 0 || glyphs.subList(0, j).none { it.cluster == g.cluster }
-            var next = word.size
-            for (h in glyphs) if (h.cluster > g.cluster && h.cluster < next) next = h.cluster
-            val invisible = g.shaperData and TextShaper.INVISIBLE != 0
-            out += Placed(
-                g.gid, if (invisible) 0.0 else advance(g.gid),
-                start + g.cluster, if (leads) start + next else start + g.cluster,
-                level, invisible = invisible, glyph = g,
-            )
+        val glyphs: List<GsubGlyph> = TextShaper.shape(
+            font, gsub, script, run, IntArray(run.size) { font.gidFor(run[it]) }, forms, ligatures, BooleanArray(run.size) { rtl },
+            language, markFeature = gpos?.hasFeature("mark", script, language) == true,
+        )
+        val at = place(glyphs, gsub, gpos, script, language, rtl)
+
+        // Each cluster runs to the start of the next one that has a visible glyph, and its first glyph stands for its text.
+        val visible = glyphs.filterNot(::invisible)
+        val clusters = visible.map { it.cluster }.distinct().sorted()
+        val end = HashMap<Int, Int>()
+        for ((k, c) in clusters.withIndex()) end[c] = clusters.getOrElse(k + 1) { run.size }
+        for ((k, g) in glyphs.withIndex()) {
+            val hidden = invisible(g)
+            val to = if (hidden) null else end.remove(g.cluster)
+            val from = if (to != null && g.cluster == clusters[0]) 0 else g.cluster
+            out += Placed(g.gid, at.xOffset[k], at.yOffset[k], at.advance[k], start + from, start + (to ?: from), level, hidden)
         }
-        // Kerning in logical order. Some lookups pair a glyph with its neighbour, others with the next letter past the marks.
-        for (k in first until out.size - 1) {
-            val a = out[k]
-            if (a.invisible) continue
-            kern(a, out[k + 1], rtl, face::kerningWithMarks)
-            if (face.isMark(a.gid)) continue
-            var next = k + 1
-            while (next < out.size && face.isMark(out[next].gid)) next++
-            if (next < out.size) kern(a, out[next], rtl, face::kerningPastMarks)
-        }
-        attachMarks(out, first, script, language)
     }
 
-    /** Right to left, the space between a pair is the advance of the later glyph. */
-    private fun kern(a: Placed, b: Placed, rtl: Boolean, value: (Int, Int) -> Int) {
-        if (b.invisible) return
-        val kern = value(a.gid, b.gid) * 1000.0 / face.unitsPerEm
-        if (rtl) b.advance += kern else a.advance += kern
-    }
+    private fun invisible(g: GsubGlyph): Boolean = g.shaperData and TextShaper.INVISIBLE != 0
 
-    /** The GPOS marks of a word: onto the mark below them, a ligature component, or the base, as the layout attaches them. */
-    private fun attachMarks(glyphs: MutableList<Placed>, first: Int, script: String, language: String?) {
-        val scale = 1000.0 / face.unitsPerEm
-        val plan = face.marksPlan(script, language)
-        var base = -1
-        // The marks attached since the base, the nearest last, with their offsets in font units.
-        val stacked = ArrayList<Triple<Int, Double, Double>>()
-        for (k in first until glyphs.size) {
-            val c = glyphs[k]
-            if (base >= 0 && !c.invisible) {
-                val b = glyphs[base]
-                val components = b.glyph?.components ?: 1
-                val stack = if (stacked.isEmpty()) null else
-                    face.markStack(IntArray(stacked.size) { glyphs[stacked[stacked.size - 1 - it].first].gid }, c.gid, plan)
-                val off = stack?.let { (o, at) -> stacked[stacked.size - 1 - at].let { (it.second + o.first) to (it.third + o.second) } }
-                    ?: (if (components > 1) face.markLigatureOffset(b.gid, c.gid, components - 1, plan) else null)
-                    ?: face.markOffset(b.gid, c.gid, plan)
-                if (off != null) {
-                    c.base = base
-                    c.dx = off.first * scale
-                    c.dy = off.second * scale
-                    stacked += Triple(k, off.first, off.second)
-                    continue
-                }
+    /** The places of [glyphs]: their advances, kerned, with the marks on their letters. */
+    private fun place(glyphs: List<GsubGlyph>, gsub: OpenTypeGsub, gpos: OpenTypeGpos?, script: String, language: String?, rtl: Boolean): OpenTypeGpos.Placement {
+        val n = glyphs.size
+        val at = OpenTypeGpos.Placement(IntArray(n), IntArray(n), IntArray(n) { k ->
+            val g = glyphs[k]
+            if (g.space != 0 && !g.ligated) Spaces.width(g.space, font) else font.advance(g.gid)
+        })
+        val syllabic = IndicShaper.handles(script, gsub) || KhmerShaper.handles(script)
+        val universal = MyanmarShaper.handles(script, gsub) || UseShaper.handles(script, gsub)
+        // Marks take no room of their own. HarfBuzz clears their advances before GPOS for some scripts, after it for others, and never for a few.
+        fun clearMarks() {
+            for ((k, g) in glyphs.withIndex()) {
+                if (font.gdef.classOf(g) != Gdef.MARK) continue
+                // With no GPOS to place it, the mark moves back over the letter before it.
+                if (gpos == null && !rtl) at.xOffset[k] -= at.advance[k]
+                at.advance[k] = 0
             }
-            base = k
-            stacked.clear()
         }
+        fun finishAdvances() {
+            if (!syllabic && !universal && script != "hang") clearMarks()
+            for ((k, g) in glyphs.withIndex()) if (invisible(g)) { at.advance[k] = 0; at.xOffset[k] = 0; at.yOffset[k] = 0 }
+        }
+        if (universal) clearMarks()
+        val kern = font.kernTable?.takeIf { !syllabic && !universal && script != "thai" && script != "lao " && gpos?.kerns(script, language) != true }
+        gpos?.position(glyphs, at, script, language, rtl) {
+            if (kern != null) kern(glyphs, at, kern, rtl)
+            finishAdvances()
+        }
+        if (gpos == null) {
+            if (kern != null) kern(glyphs, at, kern, rtl)
+            finishAdvances()
+        }
+        return at
     }
 
-    private fun advance(gid: Int): Double = face.advance(gid) * 1000.0 / face.unitsPerEm
+    /** The pairs of the `kern` table, which are pairs of neighbours on the line, marks and hidden characters aside. */
+    private fun kern(glyphs: List<GsubGlyph>, at: OpenTypeGpos.Placement, table: KernTable, rtl: Boolean) {
+        var before = -1
+        for (step in glyphs.indices) {
+            val k = if (rtl) glyphs.size - 1 - step else step
+            if (invisible(glyphs[k]) || font.gdef.classOf(glyphs[k]) == Gdef.MARK) continue
+            if (before >= 0) {
+                val value = table.between(glyphs[before].gid, glyphs[k].gid)
+                // HarfBuzz gives half of the space to each glyph.
+                at.advance[before] += value shr 1
+                at.advance[k] += value - (value shr 1)
+                at.xOffset[k] += value - (value shr 1)
+            }
+            before = k
+        }
+    }
 
     private companion object {
-        fun isSpace(cp: Int): Boolean = cp == ' '.code || cp == '\t'.code || cp == '\n'.code || cp == '\r'.code || cp == 0x3000 || cp == 0xA0
+        /**
+         * The script of each character (UAX #24). A character of no script of its own, such as a digit or
+         * a space, goes with the text before it, or at the start of the line with the text after it. A
+         * closing bracket takes the script of its opening bracket.
+         */
+        fun scripts(cps: IntArray): Array<String?> {
+            val out = arrayOfNulls<String>(cps.size)
+            var current: String? = null
+            val closers = ArrayList<Pair<Int, String?>>()
+            for ((i, cp) in cps.withIndex()) {
+                UnicodeScript.of(cp)?.let { current = it }
+                val closer = Bidi.closingBracket(cp)
+                if (closer != 0) { if (closers.size < 64) closers += closer to current }
+                else if (closers.isNotEmpty()) {
+                    val k = closers.indexOfLast { it.first == cp }
+                    if (k >= 0) {
+                        current = closers[k].second ?: current
+                        while (closers.size > k) closers.removeAt(closers.size - 1)
+                    }
+                }
+                out[i] = current
+            }
+            val first = out.firstOrNull { it != null }
+            var i = 0
+            while (i < out.size && out[i] == null) out[i++] = first
+            return out
+        }
 
         fun codePoints(s: String): IntArray {
             val out = IntArray(s.length)
@@ -186,14 +202,30 @@ public class KiteShaper(
     }
 }
 
+/** What [KiteShaper.shape] can be told about a text. */
+public class ShapeOptions internal constructor() {
+    /** The direction of the paragraph, or null to take it from the first letter (UAX #9, rules P2 and P3). */
+    public var rightToLeft: Boolean? = null
+
+    /** The language of the text as a BCP 47 tag, such as `ro` or `zh-Hant`. Some fonts have forms of their own for it. */
+    public var language: String? = null
+
+    /** Whether letters can join into the usual ligatures, such as fi. Letter-spaced text looks better without them. */
+    public var ligatures: Boolean = true
+}
+
 /**
- * One line of shaped text: its glyphs from the left, and its [width] in thousandths of an em.
- * [rightToLeft] is the paragraph direction it was shaped in.
+ * One line of shaped text: its glyphs from the left, its [width], and the [ascent] above and the
+ * [descent] below the baseline, all in the unit of the font size.
  */
-public class ShapedLine(
+public class ShapedLine internal constructor(
     public val text: String,
     public val glyphs: List<ShapedGlyph>,
     public val width: Double,
+    public val ascent: Double,
+    /** A positive number. */
+    public val descent: Double,
+    /** The direction of the paragraph. */
     public val rightToLeft: Boolean,
 ) {
     /** The text of the glyphs in display order. It differs from [text] where the line was reordered or a cluster split. */
@@ -201,12 +233,14 @@ public class ShapedLine(
 }
 
 /**
- * One glyph of a [ShapedLine]: glyph id [gid] at [x] along the line and [y] above the baseline,
- * both in thousandths of an em, with its own [advance]. It stands for the characters
- * [textStart] until [textEnd] of the line's text, which [text] holds; the later glyphs of a
- * cluster stand for none. [rightToLeft] when its bidi level is odd.
+ * One glyph of a [ShapedLine]: glyph [gid] at [x] along the line and [y] above the baseline, with
+ * its own [advance], in the unit of the font size.
+ *
+ * It stands for the characters [textStart] until [textEnd] of the line, which [text] holds. A
+ * ligature stands for all its letters. When several glyphs draw one letter, the later ones stand
+ * for no text.
  */
-public class ShapedGlyph(
+public class ShapedGlyph internal constructor(
     public val gid: Int,
     public val x: Double,
     public val y: Double,
@@ -214,5 +248,6 @@ public class ShapedGlyph(
     public val textStart: Int,
     public val textEnd: Int,
     public val text: String,
+    /** True in text that runs from right to left. */
     public val rightToLeft: Boolean,
 )

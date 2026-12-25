@@ -60,7 +60,7 @@ class FontFormatTest {
 
     private fun side(font: TrueTypeFont): Int {
         val outline = assertNotNull(font.outline(1))
-        return outline.contours.single().points.maxOf { it.x }
+        return outline.contours.single().points.maxOf { it.x }.toInt()
     }
 
     @Test

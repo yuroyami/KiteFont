@@ -149,13 +149,13 @@ class OpenTypeGsubTest {
     @Test
     fun a_ligature_skips_the_marks_its_flag_ignores_and_takes_them_into_its_cluster() {
         val table = gsub(listOf("DFLT" to listOf(0)), listOf("liga" to listOf(0)), listOf(lookup(4, ligature(9, 1, 2), flag = 0x8)))
-        val t = assertNotNull(OpenTypeGsub.from(table, gdef(1 to 1, 2 to 1, 50 to 3)))
+        val t = assertNotNull(OpenTypeGsub.from(table, Gdef.from(gdef(1 to 1, 2 to 1, 50 to 3))))
         val glyphs = run(1, 50, 2)
         assertEquals(listOf(9, 50), shape(t, glyphs, listOf(listOf("liga"))))
         assertEquals(listOf(0, 0), glyphs.map { it.cluster })
         assertEquals(2, glyphs[0].components)
         // Without the flag, the mark breaks the ligature.
-        val strict = assertNotNull(OpenTypeGsub.from(gsub(listOf("DFLT" to listOf(0)), listOf("liga" to listOf(0)), listOf(lookup(4, ligature(9, 1, 2)))), gdef(50 to 3)))
+        val strict = assertNotNull(OpenTypeGsub.from(gsub(listOf("DFLT" to listOf(0)), listOf("liga" to listOf(0)), listOf(lookup(4, ligature(9, 1, 2)))), Gdef.from(gdef(50 to 3))))
         assertEquals(listOf(1, 50, 2), shape(strict, run(1, 50, 2), listOf(listOf("liga"))))
     }
 
@@ -163,7 +163,7 @@ class OpenTypeGsubTest {
     fun a_glyph_a_shaper_inserted_has_no_class_and_blocks_a_ligature() {
         // The ligature passes over base glyphs, and glyph 60 is a base in GDEF.
         val table = gsub(listOf("DFLT" to listOf(0)), listOf("liga" to listOf(0)), listOf(lookup(4, ligature(9, 1, 2), flag = 0x2)))
-        val t = assertNotNull(OpenTypeGsub.from(table, gdef(1 to 3, 2 to 3, 60 to 1)))
+        val t = assertNotNull(OpenTypeGsub.from(table, Gdef.from(gdef(1 to 3, 2 to 3, 60 to 1))))
         assertEquals(listOf(9, 60), shape(t, run(1, 60, 2), listOf(listOf("liga"))))
         // A dotted circle a shaper inserted has no class yet, as in HarfBuzz, so it blocks the ligature.
         val glyphs = run(1, 60, 2).also { it[1].inserted = true }
@@ -177,7 +177,7 @@ class OpenTypeGsubTest {
             listOf("DFLT" to listOf(0, 1)), listOf("ccmp" to listOf(0), "liga" to listOf(1)),
             listOf(lookup(4, ligature(9, 1, 2), flag = 0x8), lookup(4, ligature(70, 50, 51))),
         )
-        val t = assertNotNull(OpenTypeGsub.from(table, gdef(1 to 1, 2 to 1, 9 to 2, 50 to 3, 51 to 3, 70 to 3)))
+        val t = assertNotNull(OpenTypeGsub.from(table, Gdef.from(gdef(1 to 1, 2 to 1, 9 to 2, 50 to 3, 51 to 3, 70 to 3))))
         // Mark 50 attaches to the first component of ligature 9 and mark 51 to nothing, so they
         // stay apart, as HarfBuzz keeps them.
         assertEquals(listOf(9, 50, 51), shape(t, run(1, 50, 2, 51), listOf(listOf("ccmp"), listOf("liga"))))

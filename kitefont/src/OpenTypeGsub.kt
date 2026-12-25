@@ -14,17 +14,16 @@ package io.github.yuroyami.kitefont
  *
  * [single] and [ligatures] read one feature on its own, for a caller that wants one glyph.
  */
-public class OpenTypeGsub private constructor(
-    private val scripts: Map<String, Script>,
-    private val features: List<Feature>,
+internal class OpenTypeGsub private constructor(
+    private val planner: LayoutPlanner,
     private val lookups: List<Lookup?>,
-    private val gdef: Gdef?,
+    private val gdef: Gdef,
 ) {
     /** A ligature rule: [rest] are the 2nd..nth component glyph ids, [lig] the result. */
-    public class LigRule(public val rest: IntArray, public val lig: Int)
+    class LigRule(val rest: IntArray, val lig: Int)
 
     /** The single-substitution glyph for [gid] under [feature], or null. */
-    public fun single(feature: String, gid: Int): Int? {
+    fun single(feature: String, gid: Int): Int? {
         for (lookup in lookupsOf(feature)) {
             for (st in lookup.subtables) if (st is SingleSubst) st.substitute(gid)?.let { return it }
         }
@@ -32,7 +31,7 @@ public class OpenTypeGsub private constructor(
     }
 
     /** Ligature rules whose first component is [firstGid] under [feature], longest first. */
-    public fun ligatures(feature: String, firstGid: Int): List<LigRule>? {
+    fun ligatures(feature: String, firstGid: Int): List<LigRule>? {
         val out = ArrayList<LigRule>()
         for (lookup in lookupsOf(feature)) {
             for (st in lookup.subtables) if (st is LigatureSubst) st.rulesFor(firstGid)?.let { out.addAll(it) }
@@ -40,15 +39,14 @@ public class OpenTypeGsub private constructor(
         return out.takeIf { it.isNotEmpty() }?.sortedByDescending { it.rest.size }
     }
 
-    public val hasArabicJoining: Boolean
-        get() = features.any { it.tag == "init" || it.tag == "medi" || it.tag == "fina" }
+    val hasArabicJoining: Boolean
+        get() = planner.hasFeature { it == "init" || it == "medi" || it == "fina" }
 
     /** True when the table has a script record tagged [tag], such as `arab` or `dev2`. */
-    public fun hasScript(tag: String): Boolean = tag in scripts
+    fun hasScript(tag: String): Boolean = planner.hasScript(tag)
 
     /** The lookups of every feature record tagged [tag], whatever its script, in LookupList order. */
-    private fun lookupsOf(tag: String): List<Lookup> =
-        features.filter { it.tag == tag }.flatMap { f -> f.lookups.toList() }.distinct().sorted().mapNotNull { lookups.getOrNull(it) }
+    private fun lookupsOf(tag: String): List<Lookup> = planner.lookupsOf(tag).mapNotNull { lookups.getOrNull(it) }
 
     /**
      * Substitutes [glyphs] in place. [script] and [language] are OpenType tags, such as
@@ -68,7 +66,7 @@ public class OpenTypeGsub private constructor(
      * the input, a ZWJ always passes, and a ZWNJ passes unless a feature in [manualZwnj]
      * references the lookup.
      */
-    public fun substitute(
+    fun substitute(
         glyphs: MutableList<GsubGlyph>,
         script: String,
         language: String?,
@@ -77,27 +75,33 @@ public class OpenTypeGsub private constructor(
         perSyllable: Set<String> = emptySet(),
         manualZwj: Set<String> = emptySet(),
         manualZwnj: Set<String> = emptySet(),
+        budget: Budget = Budget(glyphs.size),
     ) {
-        val lang = languageSystem(script, language) ?: return
-        val budget = Budget(glyphs.size)
-        val active = HashMap<String, MutableList<Int>>()
-        lang.required.takeIf { it >= 0 }?.let { features.getOrNull(it) }?.let { f -> active.getOrPut(f.tag) { ArrayList() } += f.lookups.toList() }
-        for (fi in lang.features) {
-            val f = features.getOrNull(fi) ?: continue
-            active.getOrPut(f.tag) { ArrayList() } += f.lookups.toList()
+        for (step in plans.getOrMake(PlanKey(script, language, stages)) { plan(script, language, stages) }.orEmpty()) {
+            val tags = step.tags
+            val global = tags.any { it !in positional }
+            val applies: (GsubGlyph) -> Boolean =
+                if (global) { _ -> true } else { g -> g.features.any { it in tags } }
+            Applier(glyphs, applies, tags.all { it in perSyllable }, tags.none { it in manualZwj }, tags.none { it in manualZwnj }, budget).run(step.lookup)
         }
-        for (stage in stages) {
+    }
+
+    private data class PlanKey(val script: String, val language: String?, val stages: List<List<String>>)
+
+    /** A lookup and the features of its stage that ask for it. */
+    private class Step(val lookup: Lookup, val tags: Set<String>)
+
+    private val plans = BoundedCache<PlanKey, List<Step>>()
+
+    /** The lookups of [stages] in the order they run. */
+    private fun plan(script: String, language: String?, stages: List<List<String>>): List<Step> {
+        val active = HashMap<String, MutableList<Int>>()
+        for (f in planner.featuresOf(script, language)) active.getOrPut(f.tag) { ArrayList() } += f.lookups.asList()
+        return stages.flatMap { stage ->
             // lookup index -> the features of this stage that reference it
-            val stageLookups = HashMap<Int, MutableSet<String>>()
-            for (tag in stage) for (li in active[tag].orEmpty()) stageLookups.getOrPut(li) { HashSet() } += tag
-            for (li in stageLookups.keys.sorted()) {
-                val tags = stageLookups.getValue(li)
-                val lookup = lookups.getOrNull(li) ?: continue
-                val global = tags.any { it !in positional }
-                val applies: (GsubGlyph) -> Boolean =
-                    if (global) { _ -> true } else { g -> g.features.any { it in tags } }
-                Applier(glyphs, applies, tags.all { it in perSyllable }, tags.none { it in manualZwj }, tags.none { it in manualZwnj }, budget).run(lookup)
-            }
+            val tags = HashMap<Int, MutableSet<String>>()
+            for (tag in stage) for (li in active[tag].orEmpty()) tags.getOrPut(li) { HashSet() } += tag
+            tags.keys.sorted().mapNotNull { li -> lookups.getOrNull(li)?.let { Step(it, tags.getValue(li)) } }
         }
     }
 
@@ -107,11 +111,9 @@ public class OpenTypeGsub private constructor(
      * [zeroContext], a chained rule counts only when it needs no glyphs before or after its
      * input; without it, the rule counts whatever glyphs it needs around the input.
      */
-    public fun wouldSubstitute(feature: String, script: String, gids: IntArray, zeroContext: Boolean = true): Boolean {
+    fun wouldSubstitute(feature: String, script: String, language: String?, gids: IntArray, zeroContext: Boolean = true): Boolean {
         if (gids.isEmpty()) return false
-        val lang = languageSystem(script, null) ?: return false
-        val indices = (listOf(lang.required) + lang.features.toList()).mapNotNull { features.getOrNull(it) }
-            .filter { it.tag == feature }.flatMap { it.lookups.toList() }
+        val indices = planner.featuresOf(script, language).filter { it.tag == feature }.flatMap { it.lookups.asList() }
         for (li in indices) {
             val lookup = lookups.getOrNull(li) ?: continue
             for (st in lookup.subtables) if (wouldApply(st, gids, zeroContext)) return true
@@ -145,29 +147,26 @@ public class OpenTypeGsub private constructor(
         }
     }
 
-    private fun languageSystem(script: String, language: String?): LangSys? {
-        val s = scripts[script] ?: scripts["DFLT"] ?: scripts["dflt"] ?: scripts["latn"] ?: return null
-        return language?.let { s.languages[it] } ?: s.default ?: s.languages.values.firstOrNull()
-    }
-
     /* ─── Applying lookups ─────────────────────────────────────────────────── */
+
+    /**
+     * What the glyphs of one run may spend, as HarfBuzz limits a buffer with HB_BUFFER_MAX_OPS_FACTOR
+     * and HB_BUFFER_MAX_LEN_FACTOR. All [substitute] calls of a run share one. Once spent, nothing more
+     * applies.
+     */
+    class Budget(length: Int) {
+        var ops: Long = maxOf(length.toLong() * 1024, 16_384L)
+        val maxLength: Int = maxOf(length.toLong() * 64, 16_384L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+        /** The last ligature id, so that every ligature of the run has its own. */
+        var ligatures: Int = 0
+    }
 
     /**
      * One pass of lookups over [glyphs], where [applies] tells which glyphs the features of the
      * pass reach. [autoZwj] and [autoZwnj] say whether matching passes over a joiner, as
      * HarfBuzz's auto_zwj and auto_zwnj do.
      */
-    /**
-     * What one [substitute] call may spend, as HarfBuzz charges every lookup application against
-     * HB_BUFFER_MAX_OPS_FACTOR times the buffer length and caps the buffer's growth with
-     * HB_BUFFER_MAX_LEN_FACTOR. The nesting limit alone let a context lookup whose two records apply
-     * the lookup itself make 2^64 applications at one glyph. Once spent, nothing more applies.
-     */
-    private class Budget(length: Int) {
-        var ops: Long = maxOf(length.toLong() * 1024, 16_384L)
-        val maxLength: Int = maxOf(length.toLong() * 64, 16_384L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    }
-
     private inner class Applier(
         val glyphs: MutableList<GsubGlyph>,
         val applies: (GsubGlyph) -> Boolean,
@@ -203,7 +202,7 @@ public class OpenTypeGsub private constructor(
 
         /** Applies the first subtable of [lookup] that matches at [i]; the index to go on from, or -1. */
         fun applyAt(lookup: Lookup, i: Int): Int {
-            if (--budget.ops < 0) return -1
+            if (budget.ops < 0) return -1
             for (st in lookup.subtables) {
                 val next = when (st) {
                     is SingleSubst -> st.substitute(glyphs[i].gid)?.let { replace(i, it); i + 1 } ?: -1
@@ -214,7 +213,7 @@ public class OpenTypeGsub private constructor(
                     is ChainSubst -> applyChain(st, lookup, i)
                     is ReverseChainSubst -> -1
                 }
-                if (next >= 0) return next
+                if (next >= 0) { budget.ops--; return next }
             }
             return -1
         }
@@ -265,7 +264,7 @@ public class OpenTypeGsub private constructor(
             val baseLigature = glyphClass(first) == BASE && rest.all { glyphClass(it) == MARK }
             val markLigature = glyphClass(first) == MARK && rest.all { glyphClass(it) == MARK }
             val isLigature = !baseLigature && !markLigature
-            val ligId = if (isLigature) glyphs.maxOf { it.ligId } + 1 else 0
+            val ligId = if (isLigature) ++budget.ligatures else 0
             var lastLigId = first.ligId
             var lastComponents = componentCount(first)
             var componentsSoFar = lastComponents
@@ -474,6 +473,7 @@ public class OpenTypeGsub private constructor(
                     val at = matched[idx]
                     if (at >= glyphs.size) continue
                     val nested = lookups.getOrNull(record.lookupIndex) ?: continue
+                    if (--budget.ops < 0) break
                     val before = glyphs.size
                     if (applyNested(nested, at) < 0) continue
                     var delta = glyphs.size - before
@@ -511,46 +511,17 @@ public class OpenTypeGsub private constructor(
         }
 
         /** True when the flag of [lookup] makes it pass over [g] (OpenType 1.9, "Lookup Table"). */
-        fun skipped(g: GsubGlyph, lookup: Lookup): Boolean {
-            val flag = lookup.flag
-            if (flag and 0xFF1E == 0) return false
-            val cls = glyphClass(g)
-            return when (cls) {
-                BASE -> flag and IGNORE_BASE != 0
-                LIGATURE -> flag and IGNORE_LIGATURES != 0
-                MARK -> when {
-                    flag and IGNORE_MARKS != 0 -> true
-                    flag and USE_MARK_FILTERING_SET != 0 -> gdef?.markSets?.getOrNull(lookup.markSet)?.indexOf(g.gid)?.let { it < 0 } ?: true
-                    flag and MARK_ATTACHMENT_TYPE != 0 -> (gdef?.markAttach?.classOf(g.gid) ?: 0) != (flag ushr 8)
-                    else -> false
-                }
-                else -> false
-            }
-        }
+        fun skipped(g: GsubGlyph, lookup: Lookup): Boolean = gdef.skips(g, lookup.flag, lookup.markSet)
 
-        /** The GDEF class of [g], or one made from what the caller knows when the font has no classes. */
-        private fun glyphClass(g: GsubGlyph): Int {
-            // HarfBuzz gives a glyph that a shaper inserted no class until a lookup replaces it.
-            if (g.inserted && !g.substituted) return 0
-            gdef?.glyphClasses?.let { return it.classOf(g.gid) }
-            return when {
-                g.isMark -> MARK
-                g.ligated && !g.multiplied -> LIGATURE
-                else -> BASE
-            }
-        }
+        private fun glyphClass(g: GsubGlyph): Int = gdef.classOf(g)
     }
 
     /* ─── The parsed table ─────────────────────────────────────────────────── */
 
-    private class LangSys(val required: Int, val features: IntArray)
-    private class Script(val default: LangSys?, val languages: Map<String, LangSys>)
-    private class Feature(val tag: String, val lookups: IntArray)
     private class Lookup(val type: Int, val flag: Int, val markSet: Int, val subtables: List<Subtable>)
     private class Record(val sequenceIndex: Int, val lookupIndex: Int)
     private class SeqRule(val input: IntArray, val records: List<Record>)
     private class ChainRule(val backtrack: IntArray, val input: IntArray, val lookahead: IntArray, val records: List<Record>)
-    private class Gdef(val glyphClasses: ClassDef?, val markAttach: ClassDef?, val markSets: List<Coverage>)
 
     private sealed class Subtable
 
@@ -593,315 +564,147 @@ public class OpenTypeGsub private constructor(
         val coverage: Coverage, val backtrack: List<Coverage>, val lookahead: List<Coverage>, val substitutes: IntArray,
     ) : Subtable()
 
-    /**
-     * A coverage table: the index of a glyph in it, by binary search over its glyphs (format 1)
-     * or over its ranges (format 2).
-     */
-    private class Coverage(private val starts: IntArray, private val ends: IntArray, private val firstIndex: IntArray) {
-        fun indexOf(gid: Int): Int {
-            var lo = 0
-            var hi = starts.size - 1
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                when {
-                    gid < starts[mid] -> hi = mid - 1
-                    gid > ends[mid] -> lo = mid + 1
-                    else -> return firstIndex[mid] + (gid - starts[mid])
-                }
-            }
-            return -1
-        }
-    }
-
-    /** A class definition table: the class of a glyph, 0 for any glyph it does not list. */
-    private class ClassDef(private val starts: IntArray, private val ends: IntArray, private val classes: IntArray) {
-        fun classOf(gid: Int): Int {
-            var lo = 0
-            var hi = starts.size - 1
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                when {
-                    gid < starts[mid] -> hi = mid - 1
-                    gid > ends[mid] -> lo = mid + 1
-                    else -> return classes[mid]
-                }
-            }
-            return 0
-        }
-    }
-
-    public companion object {
+    companion object {
         /**
          * A table with no scripts, features or lookups, for a font without GSUB. A shaper still
          * reorders and normalizes its text, as HarfBuzz does for such a font.
          */
-        public val EMPTY: OpenTypeGsub = OpenTypeGsub(emptyMap(), emptyList(), emptyList(), null)
+        val EMPTY: OpenTypeGsub = OpenTypeGsub(LayoutPlanner.EMPTY, emptyList(), Gdef.NONE)
 
-        /** The glyph classes of GDEF (OpenType 1.9, "GDEF: Glyph Definition Table"). */
-        private const val BASE = 1
-        private const val LIGATURE = 2
-        private const val MARK = 3
-
-        private const val IGNORE_BASE = 0x2
-        private const val IGNORE_LIGATURES = 0x4
-        private const val IGNORE_MARKS = 0x8
-        private const val USE_MARK_FILTERING_SET = 0x10
-        private const val MARK_ATTACHMENT_TYPE = 0xFF00
+        private const val BASE = Gdef.BASE
+        private const val LIGATURE = Gdef.LIGATURE
+        private const val MARK = Gdef.MARK
 
         /** Nested lookups go no deeper, as HarfBuzz's HB_MAX_NESTING_LEVEL. */
         private const val MAX_NESTING = 64
 
-        public fun from(gsub: ByteArray?): OpenTypeGsub? = from(gsub, null)
-
-        /** The GSUB table [gsub] with the glyph classes of the GDEF table [gdef], or null when [gsub] cannot be read. */
-        public fun from(gsub: ByteArray?, gdef: ByteArray?): OpenTypeGsub? {
+        /** The GSUB table [gsub] with the glyph classes of [gdef], or null when [gsub] cannot be read. */
+        fun from(gsub: ByteArray?, gdef: Gdef = Gdef.NONE): OpenTypeGsub? {
             gsub ?: return null
-            return runCatching { Parser(gsub).table(gdef?.let { runCatching { parseGdef(it) }.getOrNull() }) }.getOrNull()
-        }
-
-        private fun parseGdef(b: ByteArray): Gdef {
-            val r = R(b)
-            r.seek(0)
-            r.u16()
-            val minor = r.u16()
-            val classOff = r.u16()
-            r.u16() // attachList
-            r.u16() // ligCaretList
-            val markAttachOff = r.u16()
-            val markSetsOff = if (minor >= 2) r.u16() else 0
-            val markSets = ArrayList<Coverage>()
-            if (markSetsOff != 0) {
-                r.seek(markSetsOff)
-                r.u16() // format
-                val count = r.u16()
-                val offsets = LongArray(count) { r.u32() }
-                for (o in offsets) markSets += readCoverage(b, markSetsOff + o.toInt())
-            }
-            return Gdef(
-                classOff.takeIf { it != 0 }?.let { readClassDef(b, it) },
-                markAttachOff.takeIf { it != 0 }?.let { readClassDef(b, it) },
-                markSets,
-            )
-        }
-
-        private fun readCoverage(b: ByteArray, off: Int): Coverage {
-            val r = R(b); r.seek(off)
-            return when (r.u16()) {
-                1 -> {
-                    val n = r.u16()
-                    val glyphs = IntArray(n) { r.u16() }
-                    Coverage(glyphs, glyphs, IntArray(n) { it })
-                }
-                2 -> {
-                    val n = r.u16()
-                    val starts = IntArray(n); val ends = IntArray(n); val first = IntArray(n)
-                    for (i in 0 until n) { starts[i] = r.u16(); ends[i] = r.u16(); first[i] = r.u16() }
-                    Coverage(starts, ends, first)
-                }
-                else -> Coverage(IntArray(0), IntArray(0), IntArray(0))
-            }
-        }
-
-        private fun readClassDef(b: ByteArray, off: Int): ClassDef {
-            val r = R(b); r.seek(off)
-            return when (r.u16()) {
-                1 -> {
-                    val start = r.u16()
-                    val n = r.u16()
-                    val classes = IntArray(n) { r.u16() }
-                    ClassDef(IntArray(n) { start + it }, IntArray(n) { start + it }, classes)
-                }
-                2 -> {
-                    val n = r.u16()
-                    val starts = IntArray(n); val ends = IntArray(n); val classes = IntArray(n)
-                    for (i in 0 until n) { starts[i] = r.u16(); ends[i] = r.u16(); classes[i] = r.u16() }
-                    ClassDef(starts, ends, classes)
-                }
-                else -> ClassDef(IntArray(0), IntArray(0), IntArray(0))
-            }
-        }
-
-        private fun tagString(v: Long): String = buildString {
-            append(((v ushr 24) and 0xFF).toInt().toChar())
-            append(((v ushr 16) and 0xFF).toInt().toChar())
-            append(((v ushr 8) and 0xFF).toInt().toChar())
-            append((v and 0xFF).toInt().toChar())
+            return runCatching { Parser(LayoutReader(gsub)).table(gdef) }.getOrNull()
         }
 
         /** Reads the lists of one GSUB table; a subtable it cannot read is left out, not the table. */
-        private class Parser(private val b: ByteArray) {
+        private class Parser(private val reader: LayoutReader) {
+            private val shared = LayoutShared(reader)
 
-            fun table(gdef: Gdef?): OpenTypeGsub? {
-                val r = R(b)
-                r.u16(); r.u16() // major/minor
-                val scriptListOff = r.u16()
-                val featureListOff = r.u16()
-                val lookupListOff = r.u16()
-                val lookups = lookupList(lookupListOff)
+            /** The subtables read before, by offset, since lookups can share them. */
+            private val subtables = HashMap<Int, Subtable?>()
+
+            fun table(gdef: Gdef): OpenTypeGsub? {
+                val r = reader.at(4)
+                val scriptList = r.u16()
+                val featureList = r.u16()
+                val lookups = lookupList(r.u16())
                 if (lookups.all { it == null }) return null
-                return OpenTypeGsub(scriptList(scriptListOff), featureList(featureListOff), lookups, gdef)
+                return OpenTypeGsub(LayoutPlanner.read(reader, scriptList, featureList), lookups, gdef)
             }
 
-            private fun scriptList(off: Int): Map<String, Script> {
-                val out = HashMap<String, Script>()
-                val r = R(b); r.seek(off)
-                val n = r.u16()
-                repeat(n) {
-                    val tag = tagString(r.u32())
-                    val scriptOff = off + r.u16()
-                    runCatching { script(scriptOff) }.getOrNull()?.let { out[tag] = it }
-                }
-                return out
-            }
-
-            private fun script(off: Int): Script {
-                val r = R(b); r.seek(off)
-                val defaultOff = r.u16()
-                val n = r.u16()
-                val languages = HashMap<String, LangSys>()
-                repeat(n) {
-                    val tag = tagString(r.u32())
-                    val langOff = r.u16()
-                    languages[tag] = langSys(off + langOff)
-                }
-                return Script(defaultOff.takeIf { it != 0 }?.let { langSys(off + it) }, languages)
-            }
-
-            private fun langSys(off: Int): LangSys {
-                val r = R(b); r.seek(off)
-                r.u16() // lookupOrder
-                val required = r.u16().let { if (it == 0xFFFF) -1 else it }
-                val n = r.u16()
-                return LangSys(required, IntArray(n) { r.u16() })
-            }
-
-            private fun featureList(off: Int): List<Feature> {
-                val r = R(b); r.seek(off)
-                val n = r.u16()
-                return List(n) {
-                    val tag = tagString(r.u32())
-                    val featOff = off + r.u16()
-                    val fr = R(b); fr.seek(featOff)
-                    fr.u16() // featureParams
-                    val count = fr.u16()
-                    Feature(tag, IntArray(count) { fr.u16() })
-                }
-            }
+            private fun coverages(r: LayoutReader, off: Int, n: Int): List<Coverage> = r.u16s(n).map { shared.coverage(off + it) }
 
             private fun lookupList(off: Int): List<Lookup?> {
-                val r = R(b); r.seek(off)
-                val n = r.u16()
-                val offsets = IntArray(n) { r.u16() }
+                val r = reader.at(off)
+                val offsets = r.u16s(r.count())
                 return offsets.map { runCatching { lookup(off + it) }.getOrNull() }
             }
 
             private fun lookup(off: Int): Lookup {
-                val r = R(b); r.seek(off)
+                val r = reader.at(off)
                 val type = r.u16()
                 val flag = r.u16()
-                val n = r.u16()
-                val subOffsets = IntArray(n) { off + r.u16() }
-                val markSet = if (flag and USE_MARK_FILTERING_SET != 0) r.u16() else 0
-                val subtables = ArrayList<Subtable>()
+                val subOffsets = r.u16s(r.count())
+                val markSet = if (flag and Gdef.USE_MARK_FILTERING_SET != 0) r.u16() else 0
+                val read = ArrayList<Subtable>()
                 var resolved = type
-                for (so in subOffsets) {
+                for (offset in subOffsets) {
+                    val so = off + offset
                     var subOff = so
                     var effType = type
                     if (type == 7) {
                         // Extension: the real type and a 32-bit offset from the extension subtable.
-                        val er = R(b); er.seek(so)
+                        val er = reader.at(so)
                         er.u16()
                         effType = er.u16()
-                        subOff = so + er.u32().toInt()
+                        subOff = so + er.offset32()
                         resolved = effType
                     }
-                    runCatching { subtable(effType, subOff) }.getOrNull()?.let { subtables += it }
+                    subtables.getOrPut(subOff * 8 + effType % 8) { runCatching { subtable(effType, subOff) }.getOrNull() }?.let { read += it }
                 }
-                return Lookup(if (resolved == 7) 0 else resolved, flag, markSet, subtables)
+                return Lookup(if (resolved == 7) 0 else resolved, flag, markSet, read)
             }
 
             private fun subtable(type: Int, off: Int): Subtable? {
-                val r = R(b); r.seek(off)
+                val r = reader.at(off)
                 val format = r.u16()
                 return when (type) {
                     1 -> {
-                        val cov = readCoverage(b, off + r.u16())
+                        val cov = shared.coverage(off + r.u16())
                         when (format) {
                             1 -> SingleSubst(cov, r.s16(), null)
-                            2 -> { val n = r.u16(); SingleSubst(cov, 0, IntArray(n) { r.u16() }) }
+                            2 -> SingleSubst(cov, 0, r.u16s(r.count()))
                             else -> null
                         }
                     }
                     2, 3 -> {
-                        val cov = readCoverage(b, off + r.u16())
-                        val n = r.u16()
-                        val sets = Array(n) { idx ->
-                            val sr = R(b); sr.seek(off + R(b).also { it.seek(off + 6 + 2 * idx) }.u16())
-                            val count = sr.u16()
-                            IntArray(count) { sr.u16() }
-                        }
+                        val cov = shared.coverage(off + r.u16())
+                        val sequences = HashMap<Int, IntArray>()
+                        val sets = r.u16s(r.count()).map { offset ->
+                            sequences.getOrPut(offset) { val sr = reader.at(off + offset); sr.u16s(sr.count()) }
+                        }.toTypedArray()
                         if (type == 2) MultipleSubst(cov, sets) else AlternateSubst(cov, sets)
                     }
                     4 -> {
-                        val cov = readCoverage(b, off + r.u16())
-                        val n = r.u16()
-                        val setOffsets = IntArray(n) { off + r.u16() }
-                        LigatureSubst(cov, Array(n) { idx ->
-                            val setBase = setOffsets[idx]
-                            val sr = R(b); sr.seek(setBase)
-                            val count = sr.u16()
-                            val ligOffsets = IntArray(count) { setBase + sr.u16() }
-                            ligOffsets.map { lo ->
-                                val lr = R(b); lr.seek(lo)
+                        val cov = shared.coverage(off + r.u16())
+                        val read = HashMap<Int, List<LigRule>>()
+                        LigatureSubst(cov, r.u16s(r.count()).map { offset -> read.getOrPut(offset) {
+                            val setBase = off + offset
+                            val sr = reader.at(setBase)
+                            sr.u16s(sr.count()).map { setBase + it }.map { lo ->
+                                val lr = reader.at(lo)
                                 val lig = lr.u16()
-                                val comps = lr.u16()
-                                LigRule(IntArray((comps - 1).coerceAtLeast(0)) { lr.u16() }, lig)
+                                LigRule(lr.u16s(lr.count(minus = 1)), lig)
                             }
-                        })
+                        } }.toTypedArray())
                     }
                     5 -> context(format, off)
                     6 -> chain(format, off)
                     8 -> {
-                        val cov = readCoverage(b, off + r.u16())
-                        val back = List(r.u16()) { readCoverage(b, off + r.u16()) }
-                        val ahead = List(r.u16()) { readCoverage(b, off + r.u16()) }
-                        val n = r.u16()
-                        ReverseChainSubst(cov, back, ahead, IntArray(n) { r.u16() })
+                        val cov = shared.coverage(off + r.u16())
+                        val back = coverages(r, off, r.count())
+                        val ahead = coverages(r, off, r.count())
+                        ReverseChainSubst(cov, back, ahead, r.u16s(r.count()))
                     }
                     else -> null
                 }
             }
 
-            private fun records(r: R, count: Int): List<Record> = List(count) { Record(r.u16(), r.u16()) }
+            private fun records(r: LayoutReader, count: Int): List<Record> = List(r.checked(count, 4)) { Record(r.u16(), r.u16()) }
 
             private fun context(format: Int, off: Int): Subtable? {
-                val r = R(b); r.seek(off + 2)
+                val r = reader.at(off + 2)
                 return when (format) {
                     1, 2 -> {
-                        val cov = readCoverage(b, off + r.u16())
-                        val classes = if (format == 2) readClassDef(b, off + r.u16()) else null
-                        val n = r.u16()
-                        val setOffsets = IntArray(n) { r.u16() }
-                        val sets = Array(n) { idx ->
-                            if (setOffsets[idx] == 0) return@Array emptyList<SeqRule>()
-                            val setBase = off + setOffsets[idx]
-                            val sr = R(b); sr.seek(setBase)
-                            val count = sr.u16()
-                            val ruleOffsets = IntArray(count) { setBase + sr.u16() }
-                            ruleOffsets.map { ro ->
-                                val rr = R(b); rr.seek(ro)
+                        val cov = shared.coverage(off + r.u16())
+                        val classes = if (format == 2) shared.classDef(off, r.u16()) else null
+                        val read = HashMap<Int, List<SeqRule>>()
+                        val sets = r.u16s(r.count()).map { offset -> read.getOrPut(offset) {
+                            if (offset == 0) return@getOrPut emptyList()
+                            val setBase = off + offset
+                            val sr = reader.at(setBase)
+                            sr.u16s(sr.count()).map { setBase + it }.map { ro ->
+                                val rr = reader.at(ro)
                                 val glyphCount = rr.u16()
                                 val recordCount = rr.u16()
-                                val input = IntArray((glyphCount - 1).coerceAtLeast(0)) { rr.u16() }
+                                val input = rr.u16s((glyphCount - 1).coerceAtLeast(0))
                                 SeqRule(input, records(rr, recordCount))
                             }
-                        }
+                        } }.toTypedArray()
                         if (classes != null) ContextSubst.Classes(cov, classes, sets) else ContextSubst.Glyphs(cov, sets)
                     }
                     3 -> {
                         val glyphCount = r.u16()
                         val recordCount = r.u16()
-                        val coverages = List(glyphCount) { readCoverage(b, off + r.u16()) }
+                        val coverages = coverages(r, off, glyphCount)
                         ContextSubst.Coverages(coverages, records(r, recordCount))
                     }
                     else -> null
@@ -909,35 +712,31 @@ public class OpenTypeGsub private constructor(
             }
 
             private fun chain(format: Int, off: Int): Subtable? {
-                val r = R(b); r.seek(off + 2)
+                val r = reader.at(off + 2)
                 return when (format) {
                     1, 2 -> {
-                        val cov = readCoverage(b, off + r.u16())
-                        val classDefs = if (format == 2) List(3) { readClassDef(b, off + r.u16()) } else null
-                        val n = r.u16()
-                        val setOffsets = IntArray(n) { r.u16() }
-                        val sets = Array(n) { idx ->
-                            if (setOffsets[idx] == 0) return@Array emptyList<ChainRule>()
-                            val setBase = off + setOffsets[idx]
-                            val sr = R(b); sr.seek(setBase)
-                            val count = sr.u16()
-                            val ruleOffsets = IntArray(count) { setBase + sr.u16() }
-                            ruleOffsets.map { ro ->
-                                val rr = R(b); rr.seek(ro)
-                                val backtrack = IntArray(rr.u16()) { rr.u16() }
-                                val inputCount = rr.u16()
-                                val input = IntArray((inputCount - 1).coerceAtLeast(0)) { rr.u16() }
-                                val lookahead = IntArray(rr.u16()) { rr.u16() }
+                        val cov = shared.coverage(off + r.u16())
+                        val classDefs = if (format == 2) List(3) { shared.classDef(off, r.u16()) } else null
+                        val read = HashMap<Int, List<ChainRule>>()
+                        val sets = r.u16s(r.count()).map { offset -> read.getOrPut(offset) {
+                            if (offset == 0) return@getOrPut emptyList()
+                            val setBase = off + offset
+                            val sr = reader.at(setBase)
+                            sr.u16s(sr.count()).map { setBase + it }.map { ro ->
+                                val rr = reader.at(ro)
+                                val backtrack = rr.u16s(rr.count())
+                                val input = rr.u16s(rr.count(minus = 1))
+                                val lookahead = rr.u16s(rr.count())
                                 ChainRule(backtrack, input, lookahead, records(rr, rr.u16()))
                             }
-                        }
+                        } }.toTypedArray()
                         if (classDefs != null) ChainSubst.Classes(cov, classDefs[0], classDefs[1], classDefs[2], sets)
                         else ChainSubst.Glyphs(cov, sets)
                     }
                     3 -> {
-                        val back = List(r.u16()) { readCoverage(b, off + r.u16()) }
-                        val input = List(r.u16()) { readCoverage(b, off + r.u16()) }
-                        val ahead = List(r.u16()) { readCoverage(b, off + r.u16()) }
+                        val back = coverages(r, off, r.count())
+                        val input = coverages(r, off, r.count())
+                        val ahead = coverages(r, off, r.count())
                         ChainSubst.Coverages(back, input, ahead, records(r, r.u16()))
                     }
                     else -> null
@@ -945,18 +744,25 @@ public class OpenTypeGsub private constructor(
             }
         }
     }
+}
 
-    private class R(val b: ByteArray) {
-        private var p = 0
-        fun seek(o: Int) { p = o }
-        fun u16(): Int { val v = ((b[p].toInt() and 0xFF) shl 8) or (b[p + 1].toInt() and 0xFF); p += 2; return v }
-        fun s16(): Int { val v = u16(); return if (v >= 0x8000) v - 0x10000 else v }
-        fun u32(): Long {
-            val v = ((b[p].toLong() and 0xFF) shl 24) or ((b[p + 1].toLong() and 0xFF) shl 16) or
-                ((b[p + 2].toLong() and 0xFF) shl 8) or (b[p + 3].toLong() and 0xFF)
-            p += 4; return v
-        }
-    }
+/** The GSUB table of a font for one run of text: its [language] and one [budget] go with every call. */
+internal class GsubRun(private val table: OpenTypeGsub, private val language: String?, length: Int) {
+    val budget = OpenTypeGsub.Budget(length)
+
+    fun hasScript(tag: String): Boolean = table.hasScript(tag)
+
+    val hasArabicJoining: Boolean get() = table.hasArabicJoining
+
+    /** [OpenTypeGsub.substitute] in the language of the run. */
+    fun substitute(
+        glyphs: MutableList<GsubGlyph>, script: String, stages: List<List<String>>, positional: Set<String> = emptySet(),
+        perSyllable: Set<String> = emptySet(), manualZwj: Set<String> = emptySet(), manualZwnj: Set<String> = emptySet(),
+    ) = table.substitute(glyphs, script, language, stages, positional, perSyllable, manualZwj, manualZwnj, budget)
+
+    /** [OpenTypeGsub.wouldSubstitute] in the language of the run. */
+    fun wouldSubstitute(feature: String, script: String, gids: IntArray, zeroContext: Boolean = true): Boolean =
+        table.wouldSubstitute(feature, script, language, gids, zeroContext)
 }
 
 /**
@@ -974,24 +780,24 @@ public class OpenTypeGsub private constructor(
  *   lookup may pass over, or null for any other glyph. CGJ, the Mongolian free variation
  *   selectors and the tag characters stay null, because HarfBuzz does not pass over them in GSUB.
  */
-public class GsubGlyph(
-    public var gid: Int,
-    public var cluster: Int,
-    public var features: Set<String> = emptySet(),
-    public val isMark: Boolean = false,
-    public val ignorable: Ignorable? = null,
+internal class GsubGlyph(
+    var gid: Int,
+    var cluster: Int,
+    var features: Set<String> = emptySet(),
+    val isMark: Boolean = false,
+    val ignorable: Ignorable? = null,
 ) {
     /** The default ignorable characters a lookup may pass over, as HarfBuzz tells them apart. */
-    public enum class Ignorable { ZWJ, ZWNJ, OTHER }
+    enum class Ignorable { ZWJ, ZWNJ, OTHER }
 
     /** The syllable of the glyph, which a per-syllable lookup does not match across. */
-    public var syllable: Int = 0
+    var syllable: Int = 0
 
     /** Free for the shaper: the category and position an Indic shaper keeps with each glyph. */
-    public var shaperData: Int = 0
+    var shaperData: Int = 0
 
     /** How many glyphs a ligature joined into this one, 1 for any other glyph. */
-    public var components: Int = 1
+    var components: Int = 1
         internal set
 
     /**
@@ -999,14 +805,14 @@ public class GsubGlyph(
      * shaper may clear it, as HarfBuzz clears it between the stages of its Universal Shaping
      * Engine to see what the next stage substitutes.
      */
-    public var substituted: Boolean = false
+    var substituted: Boolean = false
 
     /**
      * The ligature component this glyph belongs to, as HarfBuzz's lig_comp counts it: for a mark
      * a ligature passed over, the component of the ligature it attaches to; for a part of a
      * multiple substitution, its index among the parts; 0 for a ligature and any other glyph.
      */
-    public val component: Int get() = if (ligBase) 0 else ligComp
+    val component: Int get() = if (ligBase) 0 else ligComp
 
     /** The ligature this glyph is, or attaches to, as HarfBuzz's lig_id numbers them; 0 for none. */
     internal var ligId: Int = 0
@@ -1015,16 +821,19 @@ public class GsubGlyph(
     internal var ligComponents: Int = 1
 
     /** True once a ligature substitution produced this glyph. A shaper may clear it. */
-    public var ligated: Boolean = false
+    var ligated: Boolean = false
 
     /** True when a multiple substitution produced this glyph and no ligature has joined it since. A shaper may clear it. */
-    public var multiplied: Boolean = false
+    var multiplied: Boolean = false
 
     /**
      * True for a glyph a shaper inserted, such as a dotted circle. Until a substitution replaces
      * it, it has no glyph class, so no lookup flag passes over it, as in HarfBuzz.
      */
-    public var inserted: Boolean = false
+    var inserted: Boolean = false
+
+    /** The space character that this glyph of the ASCII space draws because the font has no glyph for it, or 0. */
+    var space: Int = 0
 
     internal fun copy(gid: Int): GsubGlyph = GsubGlyph(gid, cluster, features, isMark, ignorable).also {
         it.components = components
@@ -1036,6 +845,7 @@ public class GsubGlyph(
         it.ligated = ligated
         it.multiplied = multiplied
         it.inserted = inserted
+        it.space = space
         it.syllable = syllable
         it.shaperData = shaperData
     }

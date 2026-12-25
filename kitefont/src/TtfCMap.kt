@@ -12,9 +12,8 @@ package io.github.yuroyami.kitefont
  * Glyph index 0 is the special `.notdef` glyph. We return it for any
  * unmapped codepoint so callers always get something drawable.
  */
-public class TtfCMap private constructor(
+internal class TtfCMap private constructor(
     private val subtable: Subtable,
-    private val macRoman: Boolean = false,
     private val variations: VariationSequences? = null,
 ) {
 
@@ -24,7 +23,7 @@ public class TtfCMap private constructor(
      * not list the pair, in which case the base character keeps its ordinary glyph. A
      * pair of the default table draws the ordinary glyph.
      */
-    public fun variationGlyphIdFor(codePoint: Int, selector: Int): Int {
+    fun variationGlyphIdFor(codePoint: Int, selector: Int): Int {
         val v = variations ?: return 0
         return when (val gid = v.lookup(codePoint, selector)) {
             VariationSequences.DEFAULT -> subtable.glyphId(codePoint)
@@ -33,20 +32,13 @@ public class TtfCMap private constructor(
         }
     }
 
-    public fun glyphIdFor(codePoint: Int): Int = subtable.glyphId(codePoint)
+    fun glyphIdFor(codePoint: Int): Int = subtable.glyphId(codePoint)
 
-    /**
-     * Whether the subtable in use is the Macintosh (1,0) one, which is keyed by Mac OS Roman
-     * codes rather than Unicode, so a glyph name must go through that encoding first
-     * (ISO 32000-1, 9.6.6.4).
-     */
-    internal val isMacRoman: Boolean get() = macRoman
-
-    public companion object {
+    companion object {
         /** A cmap that maps every code point to `.notdef`: for CID-keyed fonts that ship no `cmap`. */
-        public fun empty(): TtfCMap = TtfCMap(EmptySubtable)
+        fun empty(): TtfCMap = TtfCMap(EmptySubtable)
 
-        public fun parse(reader: TtfReader, table: Table): TtfCMap {
+        fun parse(reader: TtfReader, table: Table): TtfCMap {
             reader.seek(table.offset)
             reader.skip(2)  // version
             val numSubtables = reader.u16()
@@ -79,7 +71,7 @@ public class TtfCMap private constructor(
                     null
                 }
             }
-            val ranked = records.sortedBy { rank(it.platform, it.encoding) }
+            val ranked = records.filter { rank(it.platform, it.encoding) < UNUSED }.sortedBy { rank(it.platform, it.encoding) }
             for (rec in ranked) {
                 val base = table.offset + rec.offset
                 // A malformed offset/subtable throws while parsing; treat that like an
@@ -96,8 +88,11 @@ public class TtfCMap private constructor(
                     // (3,0) symbol subtables map into the private-use F000..F0FF
                     // range; wrap so callers can still pass a bare 0x20..0xFF code.
                     return TtfCMap(
-                        if (rec.platform == 3 && rec.encoding == 0) SymbolSubtable(sub) else sub,
-                        macRoman = rec.platform == 1 && rec.encoding == 0,
+                        when {
+                            rec.platform == 3 && rec.encoding == 0 -> SymbolSubtable(sub)
+                            rec.platform == 1 -> MacRomanSubtable(sub)
+                            else -> sub
+                        },
                         variations = variations,
                     )
                 }
@@ -114,11 +109,13 @@ public class TtfCMap private constructor(
             0 to 2 -> 5
             0 to 1 -> 6
             0 to 0 -> 7
-            // ISO 32000-1, 9.6.6.4: a symbolic font takes its (3,0) subtable before a (1,0) one.
             3 to 0 -> 8
             1 to 0 -> 9
-            else -> 10
+            // The codes of the others, such as (3,2) for Shift JIS, are no Unicode.
+            else -> UNUSED
         }
+
+        private const val UNUSED = 10
 
         private fun parseSubtable(reader: TtfReader, base: Int, format: Int): Subtable = when (format) {
             0 -> parseFormat0(reader)
@@ -440,6 +437,28 @@ public class TtfCMap private constructor(
         }
     }
 
+    /** A subtable keyed by the codes of Mac OS Roman, which looks up the code of a Unicode character. */
+    private class MacRomanSubtable(private val codes: Subtable) : Subtable {
+        override fun glyphId(codePoint: Int): Int {
+            if (codePoint < 0x80) return codes.glyphId(codePoint)
+            val at = if (codePoint > 0xFFFF) -1 else UPPER.indexOf(codePoint.toChar())
+            return if (at < 0) 0 else codes.glyphId(0x80 + at)
+        }
+
+        private companion object {
+            /** The characters of codes 0x80 to 0xFF. */
+            const val UPPER =
+                "\u00C4\u00C5\u00C7\u00C9\u00D1\u00D6\u00DC\u00E1\u00E0\u00E2\u00E4\u00E3\u00E5\u00E7\u00E9\u00E8" +
+                "\u00EA\u00EB\u00ED\u00EC\u00EE\u00EF\u00F1\u00F3\u00F2\u00F4\u00F6\u00F5\u00FA\u00F9\u00FB\u00FC" +
+                "\u2020\u00B0\u00A2\u00A3\u00A7\u2022\u00B6\u00DF\u00AE\u00A9\u2122\u00B4\u00A8\u2260\u00C6\u00D8" +
+                "\u221E\u00B1\u2264\u2265\u00A5\u00B5\u2202\u2211\u220F\u03C0\u222B\u00AA\u00BA\u03A9\u00E6\u00F8" +
+                "\u00BF\u00A1\u00AC\u221A\u0192\u2248\u2206\u00AB\u00BB\u2026\u00A0\u00C0\u00C3\u00D5\u0152\u0153" +
+                "\u2013\u2014\u201C\u201D\u2018\u2019\u00F7\u25CA\u00FF\u0178\u2044\u20AC\u2039\u203A\uFB01\uFB02" +
+                "\u2021\u00B7\u201A\u201E\u2030\u00C2\u00CA\u00C1\u00CB\u00C8\u00CD\u00CE\u00CF\u00CC\u00D3\u00D4" +
+                "\uF8FF\u00D2\u00DA\u00DB\u00D9\u0131\u02C6\u02DC\u00AF\u02D8\u02D9\u02DA\u00B8\u02DD\u02DB\u02C7"
+        }
+    }
+
     /**
      * Wraps a (3,0) "symbol" subtable. Symbol fonts map their glyphs into the
      * Unicode private-use range F000..F0FF, so a bare code such as 0x41 ('A') or
@@ -496,34 +515,40 @@ internal class VariationSequences private constructor(
             fun u24(): Int = (reader.u8() shl 16) or (reader.u8() shl 8) or reader.u8()
             val defaults = HashMap<Int, IntArray>()
             val glyphs = HashMap<Int, Map<Int, Int>>()
+            // Selectors can share a table, which is read once. Other tables do not overlap, so
+            // together they are no longer than the subtable.
+            val rangesAt = HashMap<Long, IntArray>()
+            val mappingsAt = HashMap<Long, Map<Int, Int>>()
+            var room = minOf(length, (reader.size - base).toLong())
+            fun entries(size: Int): Int {
+                val n = reader.u32()
+                require(n * size <= minOf(room, (reader.size - reader.pos()).toLong())) { "format 14: $n entries" }
+                room -= n * size
+                return n.toInt()
+            }
             for (i in 0 until count.toInt()) {
                 reader.seek(base + 10 + i * 11)
                 val selector = u24()
                 val defaultOffset = reader.u32()
                 val nonDefaultOffset = reader.u32()
-                if (defaultOffset in 1 until length) {
+                if (defaultOffset in 1 until length) defaults[selector] = rangesAt.getOrPut(defaultOffset) {
                     reader.seek(base + defaultOffset.toInt())
-                    val n = reader.u32()
-                    require(n * 4 <= length) { "format 14: $n default ranges" }
-                    val ranges = IntArray(n.toInt() * 2)
-                    for (r in 0 until n.toInt()) {
-                        val start = u24()
-                        val additional = reader.u8()
-                        ranges[2 * r] = start
-                        ranges[2 * r + 1] = start + additional
+                    val ranges = IntArray(entries(4) * 2)
+                    for (r in ranges.indices step 2) {
+                        ranges[r] = u24()
+                        ranges[r + 1] = ranges[r] + reader.u8()
                     }
-                    defaults[selector] = ranges
+                    ranges
                 }
-                if (nonDefaultOffset in 1 until length) {
+                if (nonDefaultOffset in 1 until length) glyphs[selector] = mappingsAt.getOrPut(nonDefaultOffset) {
                     reader.seek(base + nonDefaultOffset.toInt())
-                    val n = reader.u32()
-                    require(n * 5 <= length) { "format 14: $n mappings" }
-                    val map = HashMap<Int, Int>(n.toInt())
-                    for (m in 0 until n.toInt()) {
+                    val n = entries(5)
+                    val map = HashMap<Int, Int>()
+                    repeat(n) {
                         val cp = u24()
                         map[cp] = reader.u16()
                     }
-                    glyphs[selector] = map
+                    map
                 }
             }
             return VariationSequences(defaults, glyphs)

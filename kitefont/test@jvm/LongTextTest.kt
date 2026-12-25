@@ -26,13 +26,14 @@ class LongTextTest {
     }
 
     @Test
-    fun fourTimesTheTextTakesAboutFourTimesTheTime() {
+    fun sixteenTimesTheTextTakesAboutSixteenTimesTheTime() {
         val shaper = KiteShaper(testFont("NotoSerif-Regular.otf"))
-        val (short, long) = within(30) {
-            repeat(20) { shaper.shape("a".repeat(1_000)) }
-            bestNanos(3) { shaper.shape("a".repeat(5_000)) } to bestNanos(3) { shaper.shape("a".repeat(20_000)) }
+        val (short, long) = within(60) {
+            repeat(20) { shaper.shape("a".repeat(2_500)) }
+            bestNanos(10) { shaper.shape("a".repeat(2_500)) } to bestNanos(5) { shaper.shape("a".repeat(40_000)) }
         }
+        // Growth with the square gives 256. The limit leaves room for a busy machine.
         val ratio = long.toDouble() / short
-        assertTrue(ratio < 8.0, "5,000 characters: ${short / 1_000_000.0} ms, 20,000 characters: ${long / 1_000_000.0} ms, ratio $ratio")
+        assertTrue(ratio < 100.0, "2,500 characters: ${short / 1_000_000.0} ms, 40,000 characters: ${long / 1_000_000.0} ms, ratio $ratio")
     }
 }

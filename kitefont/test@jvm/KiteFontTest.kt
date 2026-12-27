@@ -43,4 +43,14 @@ class KiteFontTest {
         val whole = resource("fonts/NotoSerifHebrew-Regular.otf")
         for (length in listOf(12, 100, 500, 5_000)) assertFailsWith<FontFormatException>("$length bytes") { KiteFont.parse(whole.copyOf(length)) }
     }
+
+    @Test
+    fun aFontTellsItsName() {
+        // The numbers are those that fontTools reads.
+        val font = testFont("NotoSerif-Regular.otf")
+        assertEquals("Noto Serif" to "Regular", font.familyName to font.styleName)
+        assertEquals(400, font.weight)
+        assertEquals(false, font.isItalic)
+        assertEquals(listOf<Double?>(0.0, 714.0, 536.0, -100.0, 50.0), listOf(font.lineGap, font.capHeight, font.xHeight, font.underlinePosition, font.underlineThickness))
+    }
 }

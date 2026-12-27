@@ -38,13 +38,45 @@ public class KiteFont private constructor(
     /** The depth below the baseline as a positive number, or 0.2 em when the table gives no usable value. */
     public val descent: Double
 
+    /** The extra space between two lines from the `hhea` table, 0 or more. Lines stand [ascent] + [descent] + [lineGap] apart. */
+    public val lineGap: Double
+
     init {
         val a = tables.hhea.ascent.toDouble()
         val d = -tables.hhea.descent.toDouble()
         val usable = a > 0.0 && d >= 0.0 && (a + d) / unitsPerEm in 0.5..3.0
         ascent = if (usable) a else unitsPerEm * 0.8
         descent = if (usable) d else unitsPerEm * 0.2
+        lineGap = if (usable) tables.hhea.lineGap.coerceAtLeast(0).toDouble() else 0.0
     }
+
+    private val description by lazy {
+        FontDescription(table("name"), table("OS/2"), table("post"), table("head")?.takeIf { it.size > 45 }?.let { ((it[44].toInt() and 0xFF) shl 8) or (it[45].toInt() and 0xFF) } ?: 0)
+    }
+
+    /** The name of the family, such as `Noto Serif`, in English when the font has it. Null when the font tells none. */
+    public val familyName: String? get() = description.family
+
+    /** The name of the style in its family, such as `Bold Italic`. Null when the font tells none. */
+    public val styleName: String? get() = description.style
+
+    /** The weight from 1 to 1000. 400 is regular and 700 is bold. */
+    public val weight: Int get() = description.weight
+
+    /** True for an italic or oblique font. */
+    public val isItalic: Boolean get() = description.isItalic
+
+    /** The height of a flat capital letter such as H, or null when the font tells none. */
+    public val capHeight: Double? get() = description.capHeight?.toDouble()
+
+    /** The height of the small letter x, or null when the font tells none. */
+    public val xHeight: Double? get() = description.xHeight?.toDouble()
+
+    /** The place of the top of an underline. It is negative below the baseline. Null when the font tells none. */
+    public val underlinePosition: Double? get() = description.underlinePosition?.toDouble()
+
+    /** The thickness of an underline, or null when the font tells none. */
+    public val underlineThickness: Double? get() = description.underlineThickness?.toDouble()
 
     /** The glyph of [codePoint], or 0 when the font has none. */
     public fun glyphId(codePoint: Int): Int = tables.glyphIdForCodePoint(codePoint)

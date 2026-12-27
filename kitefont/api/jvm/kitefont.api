@@ -277,16 +277,25 @@ public final class io/github/yuroyami/kitefont/KiteFont {
 	public static final field Companion Lio/github/yuroyami/kitefont/KiteFont$Companion;
 	public final fun advance (I)I
 	public final fun getAscent ()D
+	public final fun getCapHeight ()Ljava/lang/Double;
 	public final fun getCff ()Lio/github/yuroyami/kitefont/CffFont;
 	public final fun getDescent ()D
+	public final fun getFamilyName ()Ljava/lang/String;
 	public final fun getGdef ()Lio/github/yuroyami/kitefont/Gdef;
 	public final fun getGlyphCount ()I
 	public final fun getGpos ()Lio/github/yuroyami/kitefont/OpenTypeGpos;
 	public final fun getGsub ()Lio/github/yuroyami/kitefont/OpenTypeGsub;
 	public final fun getKernTable ()Lio/github/yuroyami/kitefont/KernTable;
+	public final fun getLineGap ()D
+	public final fun getStyleName ()Ljava/lang/String;
 	public final fun getTables ()Lio/github/yuroyami/kitefont/TrueTypeFont;
+	public final fun getUnderlinePosition ()Ljava/lang/Double;
+	public final fun getUnderlineThickness ()Ljava/lang/Double;
 	public final fun getUnitsPerEm ()I
+	public final fun getWeight ()I
+	public final fun getXHeight ()Ljava/lang/Double;
 	public final fun glyphId (I)I
+	public final fun isItalic ()Z
 	public final fun kerning (II)I
 	public final fun outline (I)Lio/github/yuroyami/kitecanvas/vector/KitePath;
 	public final fun outline (ID)Lio/github/yuroyami/kitecanvas/vector/KitePath;

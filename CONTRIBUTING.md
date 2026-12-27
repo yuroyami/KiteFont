@@ -53,6 +53,14 @@ mkdocs build --strict -d build/site
 - Kotlin Toolchain: `kotlin_cli_version` in the `kotlin` script. Change it with `./kotlin update`.
 - Libraries: `libs.versions.toml`.
 
+## A release
+
+`kar-publish` packs the library as a Kotlin Archive (KAR). Its folder in `build-plugins` is a copy of [kar-publish](https://github.com/yuroyami/kar-publish), so change it there. Only a Mac builds every platform.
+
+- `./kotlin do publishKarToMavenLocal -m kitefont` installs the library in Maven Local, for a try in another project.
+- `./kotlin do publishKarToMavenCentral -m kitefont` signs and uploads it.
+- A published GitHub release with the tag `v` and the version does the same in `publish.yml`. Use one of the two ways, not both.
+
 ## Commits
 
 - Write the commit message in lower case.

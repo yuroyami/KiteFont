@@ -1,9 +1,11 @@
 modules:
   - build-plugins/abi-check
   - build-plugins/dokka
+  - build-plugins/kar-publish
   - kitefont
   - samples
 
 plugins:
   - //build-plugins/abi-check
   - //build-plugins/dokka
+  - //build-plugins/kar-publish

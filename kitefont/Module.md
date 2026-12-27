@@ -14,7 +14,7 @@ All numbers of a line are in the unit of the text size. The `y` of a glyph grows
 Start with these types:
 
 - `KiteFont` is one font: its size numbers, glyphs and outlines.
-- `KiteShaper` turns a string into a `ShapedLine`, with one font or several.
+- `KiteShaper` turns a string into a `ShapedLine`, with one font or several. `wrap` gives the lines of a longer text.
 - `Bidi` orders text that mixes directions.
 - `KiteFont.subset` writes a smaller font for a file that embeds it.
 

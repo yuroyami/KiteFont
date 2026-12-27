@@ -23,7 +23,8 @@ The shaping rules follow HarfBuzz. The tests compare words in Latin, Greek, Cyri
 - **Hinting.** KiteFont ignores the instructions that fit small text to the pixels of a screen.
 - **A choice of font features,** such as small capitals or stylistic sets. The usual ligatures and kerning are on, and `ligatures = false` turns the ligatures off.
 - **Vertical text.**
-- **Line breaks, hyphenation and justified text.** [Measure and wrap](measure-and-wrap.md) has a simple line breaker.
+- **Hyphenation and justified text.** A line can end at a soft hyphen, but no hyphen is drawn there.
+- **Line breaks between the words of Thai, Lao, Khmer and Burmese,** which need a dictionary. [Measure and wrap](measure-and-wrap.md) works for all other scripts.
 - **System fonts by name.** You give KiteFont the bytes of a font file.
 
 ## Platforms

@@ -157,15 +157,16 @@ internal object UseShaper {
      * Shapes the [glyphs] of one word, whose characters are [codePoints] from [prepare], in
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
-    fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean, joining: Array<ArabicJoining.Form?>?) {
         for ((i, g) in glyphs.withIndex()) {
             g.shaperData = category(codePoints[i]) or (if (Normalizer.isMark(codePoints[i])) UNICODE_MARK else 0)
         }
         // A joining script takes the joining form of each letter, as HarfBuzz's Arabic plan gives it.
         if (script in JOINING) {
-            val forms = ArabicJoining.forms(codePoints)
+            // [joining] also knows the letters around the run, which another font draws.
+            val forms = joining ?: ArabicJoining.forms(codePoints)
             for ((i, g) in glyphs.withIndex()) {
-                val form = forms[i]
+                val form = if (joining == null) forms[i] else forms[g.cluster].takeIf { ArabicJoining.type(codePoints[i]) != ArabicJoining.Jt.T }
                 if (form != null && form.ordinal <= ArabicJoining.Form.FINA.ordinal) g.features += ArabicJoining.feature(form)
             }
         }

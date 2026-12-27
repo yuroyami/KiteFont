@@ -19,7 +19,7 @@ for (glyph in line.glyphs) {
 }
 ```
 
-The height of the line, `ascent` and `descent`, is that of the largest font that it uses.
+The height of the line, `ascent` and `descent`, is the largest of the first font and of the other fonts that it uses.
 
 ## Check a character
 

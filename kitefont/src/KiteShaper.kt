@@ -54,8 +54,123 @@ public class KiteShaper(fonts: List<KiteFont>) {
         return line(paragraph, 0, paragraph.cps.size, size)
     }
 
-    /** What a text needs to know before its lines are shaped. */
-    private inner class Paragraph(val text: String, options: ShapeOptions) {
+    /**
+     * [text] as lines of at most [width], in the unit of [size]. [ShapedLine.start] tells where in [text] each line starts.
+     *
+     * A line ends where the rules of UAX #14 let it, after a space or a hyphen or between two Chinese characters, for example. A
+     * word that is wider than [width] breaks between two letters, and a line holds at least one letter. The spaces where a
+     * line ends belong to no line. A line feed always ends a line, and so does the end of [text], so that a text of no
+     * characters gives one empty line.
+     *
+     * Each paragraph, a text between two line feeds, has one direction for all its lines. [options] are those of [shape].
+     *
+     * Thai, Lao, Khmer and Burmese put no space between words. Finding the words takes a dictionary, which the library does
+     * not have, so such a text breaks at its spaces, and else between two letters.
+     *
+     * ```kotlin
+     * val lines = shaper.wrap(text, size = 16.0, width = 300.0)
+     * ```
+     */
+    public fun wrap(text: String, size: Double, width: Double, options: ShapeOptions.() -> Unit = {}): List<ShapedLine> {
+        require(!width.isNaN()) { "the width is not a number" }
+        val asked = ShapeOptions().apply(options)
+        val out = ArrayList<ShapedLine>()
+        var start = 0
+        while (true) {
+            var end = start
+            while (end < text.length && !(LineBreaks.isNewline(text[end].code) && Bidi.classify(text[end].code) == Bidi.B)) end++
+            wrap(Paragraph(text.substring(start, end), asked, start), size, width.coerceAtLeast(0.0), out)
+            if (end == text.length) return out
+            start = if (text.startsWith("\r\n", end)) end + 2 else end + 1
+        }
+    }
+
+    /** Adds the lines of [paragraph], which holds no line feed, to [out]. */
+    private fun wrap(paragraph: Paragraph, size: Double, width: Double, out: MutableList<ShapedLine>) {
+        val cps = paragraph.cps
+        val breaks = LineBreaks.of(cps)
+        val letters = GraphemeBreaks.starts(cps)
+        // The place after each index where a line can end, first by the rules, then between any two letters.
+        val nextBreak = IntArray(cps.size + 1) { cps.size }
+        val nextLetter = IntArray(cps.size + 1) { cps.size }
+        for (i in cps.size - 1 downTo 0) {
+            nextBreak[i] = if (i + 1 < cps.size && letters[i + 1] && breaks[i + 1].toInt() != LineBreaks.NONE) i + 1 else nextBreak[i + 1]
+            nextLetter[i] = if (letters[i + 1]) i + 1 else nextLetter[i + 1]
+        }
+        // The end of the text before each index without the spaces at its end.
+        val solid = IntArray(cps.size + 1)
+        for (i in cps.indices) solid[i + 1] = if (isBreakingSpace(cps[i])) solid[i] else i + 1
+        var start = 0
+        while (true) {
+            // A line separator or a form feed ends a line, and the paragraph goes on.
+            var end = start
+            while (end < cps.size && !LineBreaks.isNewline(cps[end])) end++
+            val before = widths(paragraph, start, end, size)
+            var from = start
+            do from = addLine(paragraph, from, start, end, before, nextBreak, nextLetter, solid, size, width, out) while (from < end)
+            if (end == cps.size) return
+            start = end + 1
+        }
+    }
+
+    /**
+     * Adds the line that starts at [from] to [out], and gives the start of the next one, or [end]. [before] holds the width of the
+     * text from [first] to each character, when it is shaped as one line. A line that is cut out of it can differ a little,
+     * so each line is measured again. [solid] is the end of the text before each index without the spaces at its end.
+     */
+    private fun addLine(
+        paragraph: Paragraph, from: Int, first: Int, end: Int, before: DoubleArray, nextBreak: IntArray, nextLetter: IntArray, solid: IntArray,
+        size: Double, width: Double, out: MutableList<ShapedLine>,
+    ): Int {
+        fun trimmed(to: Int) = maxOf(from, solid[to])
+        var line: ShapedLine? = null
+        fun fits(to: Int): Boolean {
+            val l = line(paragraph, from, trimmed(to), size)
+            return (l.width <= width).also { if (it) line = l }
+        }
+        fun longest(next: IntArray): Int {
+            val places = ArrayList<Int>()
+            var to = from
+            while (to < end) {
+                to = minOf(next[to], end)
+                // Half an em is more than the kerning and the joins at the ends of a line can change.
+                if (before[trimmed(to) - first] - before[from - first] > width + size / 2) break
+                places += to
+            }
+            // The last place that fits is nearly always one of the last few.
+            var k = places.size - 1
+            while (k >= 0 && k >= places.size - 4) { if (fits(places[k])) return places[k]; k-- }
+            var low = 0
+            var found = -1
+            while (low <= k) {
+                val mid = (low + k) ushr 1
+                if (fits(places[mid])) { found = places[mid]; low = mid + 1 } else k = mid - 1
+            }
+            return found
+        }
+        var to = longest(nextBreak)
+        if (to < 0) to = longest(nextLetter)
+        if (to < 0) {
+            to = minOf(nextLetter[from], end)
+            line = line(paragraph, from, trimmed(to), size)
+        }
+        out += line!!
+        return to
+    }
+
+    /** The width of the text before each of the characters [from] until [to], and before [to], in one line. */
+    private fun widths(paragraph: Paragraph, from: Int, to: Int, size: Double): DoubleArray {
+        val out = DoubleArray(to - from + 1)
+        for (g in glyphs(paragraph, from, to)) out[g.cluster + 1] += g.advance * size / fonts[g.font].unitsPerEm
+        for (i in 1 until out.size) out[i] += out[i - 1]
+        return out
+    }
+
+    /** A space that a line can end with. */
+    private fun isBreakingSpace(cp: Int): Boolean = cp == '\t'.code || cp == 0x1680 || Spaces.isSpace(cp) && cp != 0xA0 && cp != 0x2007 && cp != 0x202F
+
+    /** What a text needs to know before its lines are shaped. It starts at [start] of the text of the caller. */
+    private inner class Paragraph(val text: String, options: ShapeOptions, val start: Int = 0) {
         val cps = codePoints(text)
         /** The index in [text] of each character, and the length of the text. */
         val starts = IntArray(cps.size + 1)
@@ -72,11 +187,11 @@ public class KiteShaper(fonts: List<KiteFont>) {
         }
     }
 
-    /** The characters [from] until [to] of [paragraph] as one line. */
-    private fun line(paragraph: Paragraph, from: Int, to: Int, size: Double): ShapedLine {
+    /** The glyphs of the characters [from] until [to] of [paragraph], in logical order, as one line. */
+    private fun glyphs(paragraph: Paragraph, from: Int, to: Int): List<Placed> {
         val cps = paragraph.cps.copyOfRange(from, to)
         val levels = if (cps.isEmpty()) IntArray(0) else Bidi.lineLevels(cps, paragraph.levels.copyOfRange(from, to), paragraph.level)
-        for (i in cps.indices) if (cps[i] == '\t'.code || cps[i] == '\n'.code || cps[i] == '\r'.code) cps[i] = ' '.code
+        for (i in cps.indices) if (cps[i] == '\t'.code || LineBreaks.isNewline(cps[i])) cps[i] = ' '.code
 
         val logical = ArrayList<Placed>(cps.size)
         var i = 0
@@ -86,11 +201,17 @@ public class KiteShaper(fonts: List<KiteFont>) {
             shapeRun(cps.copyOfRange(i, end), i, levels[i], paragraph, from + i, logical)
             i = end
         }
+        return logical
+    }
+
+    /** The characters [from] until [to] of [paragraph] as one line. */
+    private fun line(paragraph: Paragraph, from: Int, to: Int, size: Double): ShapedLine {
+        val logical = glyphs(paragraph, from, to)
         // The text of a character that draws nothing goes with the glyph before it, or at the start of the line with the one after it.
         val told = logical.filter { !it.invisible && it.textEnd > it.textStart }.sortedBy { it.textStart }
         for ((k, g) in told.withIndex()) {
             if (k == 0) g.textStart = 0
-            g.textEnd = if (k + 1 < told.size) told[k + 1].textStart else cps.size
+            g.textEnd = if (k + 1 < told.size) told[k + 1].textStart else to - from
         }
 
         val text = paragraph.text.substring(paragraph.starts[from], paragraph.starts[to])
@@ -124,7 +245,7 @@ public class KiteShaper(fonts: List<KiteFont>) {
         // The fonts of the line decide its height, and the first one always counts, so that a line does not shrink without it.
         val used = logical.mapTo(mutableSetOf(0)) { it.font }.map { fonts[it] }
         fun height(of: (KiteFont) -> Double) = used.maxOf { of(it) * size / it.unitsPerEm }
-        return ShapedLine(text, out, pen.at(0, 0), height { it.ascent }, height { it.descent }, paragraph.level == 1, size, cells)
+        return ShapedLine(text, out, pen.at(0, 0), height { it.ascent }, height { it.descent }, paragraph.level == 1, paragraph.start + paragraph.starts[from], size, cells)
     }
 
     /**
@@ -346,6 +467,8 @@ public class ShapedLine internal constructor(
     public val descent: Double,
     /** The direction of the paragraph. */
     public val rightToLeft: Boolean,
+    /** The index of the first character of the line in the text that [KiteShaper.wrap] took. It is 0 for a line of [KiteShaper.shape]. */
+    public val start: Int,
     private val size: Double,
     cells: List<LineCarets.Cell>,
 ) {

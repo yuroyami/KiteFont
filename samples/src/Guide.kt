@@ -2,7 +2,6 @@ package io.github.yuroyami.kitefont.samples
 
 import io.github.yuroyami.kitecanvas.vector.KitePath.Segment
 import io.github.yuroyami.kitefont.KiteShaper
-import io.github.yuroyami.kitefont.ShapedLine
 
 // [start:svg]
 /** [text] as an SVG picture. [size] is the text size in pixels. */
@@ -25,28 +24,6 @@ fun svgOf(shaper: KiteShaper, text: String, size: Double): String {
     """.trimIndent()
 }
 // [end:svg]
-
-// [start:wrap]
-/** [text] in lines of at most [width] pixels. */
-fun wrap(shaper: KiteShaper, text: String, size: Double, width: Double): List<ShapedLine> {
-    // Every line takes the direction of the whole paragraph.
-    val direction = shaper.shape(text, size).rightToLeft
-    fun shape(line: String) = shaper.shape(line, size) { rightToLeft = direction }
-
-    val lines = ArrayList<ShapedLine>()
-    var line = ""
-    for (word in text.split(' ')) {
-        val longer = if (line.isEmpty()) word else "$line $word"
-        if (line.isEmpty() || shape(longer).width <= width) {
-            line = longer
-        } else {
-            lines += shape(line)
-            line = word
-        }
-    }
-    return lines + shape(line)
-}
-// [end:wrap]
 
 // [start:glyphs]
 /** The glyphs that [texts] use. */

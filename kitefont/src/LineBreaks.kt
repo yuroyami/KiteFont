@@ -101,7 +101,7 @@ internal object LineBreaks {
             if (joiner[k - 1]) return NONE
             // 11 to 14
             if (a == WJ || b == WJ || a == GL) return NONE
-            // The conformance test also breaks after BA, such as a tab, as the rule did before Unicode 17.
+            // 12a of Unicode 17 names BA, such as a tab, beside the hyphens. Later versions of the rule do not.
             if (b == GL && a != SP && a != BA && a != HY && a != HH) return NONE
             if (b == CL || b == CP || b == EX || b == SY || w == OP) return NONE
             // 15

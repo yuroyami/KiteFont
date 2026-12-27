@@ -94,6 +94,14 @@ class SeveralFontsTest {
     }
 
     @Test
+    fun a_line_separator_is_a_space_in_every_font() {
+        for (feed in "\n\t\r\u000B\u000C\u0085\u2028\u2029") for (fonts in listOf(listOf(arabic), listOf(arabic, serif))) {
+            val glyphs = KiteShaper(fonts).shape("\u0628${feed}\u0628", 1000.0).glyphs
+            assertTrue(glyphs.all { it.gid != 0 }, "U+${feed.code.toString(16)}")
+        }
+    }
+
+    @Test
     fun a_shaper_needs_a_font() {
         assertFailsWith<IllegalArgumentException> { KiteShaper(emptyList()) }
         assertEquals(listOf(serif), KiteShaper(serif).fonts)

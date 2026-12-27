@@ -22,36 +22,25 @@ Some fonts ask for more space between two lines. `font.lineGap` is that space in
 
 ## Wrap a paragraph
 
-KiteFont shapes one line at a time. This function adds words to a line until it is full:
+`wrap` gives the lines of a text. No line is wider than `width`:
 
 ```kotlin
-/** [text] in lines of at most [width] pixels. */
-fun wrap(shaper: KiteShaper, text: String, size: Double, width: Double): List<ShapedLine> {
-    // Every line takes the direction of the whole paragraph.
-    val direction = shaper.shape(text, size).rightToLeft
-    fun shape(line: String) = shaper.shape(line, size) { rightToLeft = direction }
+val lines = shaper.wrap(text, size = 16.0, width = 300.0)
 
-    val lines = ArrayList<ShapedLine>()
-    var line = ""
-    for (word in text.split(' ')) {
-        val longer = if (line.isEmpty()) word else "$line $word"
-        if (line.isEmpty() || shape(longer).width <= width) {
-            line = longer
-        } else {
-            lines += shape(line)
-            line = word
-        }
-    }
-    return lines + shape(line)
+var top = 0.0
+for (line in lines) {
+    draw(line.outline(x = 0.0, baseline = top + line.ascent))
+    top += line.ascent + line.descent
 }
 ```
 
-```kotlin
-val lines = wrap(shaper, text, size = 16.0, width = 300.0)
-```
+`draw` is your own function, see [Draw text](draw-text.md).
 
-- Cut the text at its line breaks first. `shape` draws a line break as a space.
-- Chinese, Japanese, Thai and Khmer do not put a space between words. They need a line breaker, which KiteFont does not have.
+- A line ends after a space or a hyphen, or between two Chinese or Japanese characters, by the rules of Unicode.
+- A line feed in the text always ends a line. Each paragraph has its own direction.
+- A word that is wider than the line breaks between two letters.
+- The spaces at the end of a line belong to no line. `line.start` is the index in `text` where the line starts.
+- Thai, Lao, Khmer and Burmese put no space between words. KiteFont has no dictionary to find the words, so these texts break at spaces, and else between two letters.
 
 ## Find the character under a tap
 

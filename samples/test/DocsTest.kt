@@ -56,7 +56,7 @@ class DocsTest {
     @Test
     fun wrapKeepsEveryWordAndTheWidth() {
         val text = "a font is a file with outlines and rules"
-        val lines = wrap(serif, text, size = 16.0, width = 120.0)
+        val lines = serif.wrap(text, size = 16.0, width = 120.0)
         assertTrue(lines.size > 1 && lines.all { it.width <= 120.0 })
         assertEquals(text, lines.joinToString(" ") { it.text })
     }

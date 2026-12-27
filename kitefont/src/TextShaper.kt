@@ -185,7 +185,7 @@ public object TextShaper {
         } else if (UseShaper.handles(script, gsub)) {
             val prepared = UseShaper.prepare(script, cps, hasGlyph)
             addPrepared(prepared)
-            UseShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            UseShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures, forms)
         } else {
             val arabic = script == "arab" || script == "syrc"
             val hangul = script == "hang"

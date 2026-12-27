@@ -47,7 +47,7 @@ dependencies:
   - io.github.yuroyami:kitefont:0.2.0
 ```
 
-A multiplatform project needs Kotlin 2.5.0 or newer with Gradle, or Kotlin Toolchain 0.15.0 or newer, because the library is a Kotlin Archive (KAR). A project for only the JVM or Android can use any version with `kitefont-jvm` or `kitefont-android`.
+A multiplatform project needs Kotlin 2.5.0 or newer with Gradle, or Kotlin Toolchain 0.15.0 or newer, because the library is a Kotlin Archive (KAR). A project for only the JVM or Android can use `kitefont-jvm` or `kitefont-android` from Kotlin 2.4 on.
 
 ## Guide
 

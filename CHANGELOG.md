@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-The library is now a Kotlin Archive (KAR), one file for all native and web platforms. A multiplatform project needs Kotlin 2.5.0 or newer with Gradle, or Kotlin Toolchain 0.15.0 or newer. `kitefont-jvm` and `kitefont-android` work with older versions too.
+The library is now a Kotlin Archive (KAR), one file for all native and web platforms. A multiplatform project needs Kotlin 2.5.0 or newer with Gradle, or Kotlin Toolchain 0.15.0 or newer. `kitefont-jvm` and `kitefont-android` work from Kotlin 2.4 on.
 
 - `KiteShaper.wrap` breaks a text into lines of a width, by the line break rules of Unicode 17.
 - `ShapedLine.indexAt` gives the character at a place of the line, and `ShapedLine.caretX` the place of a caret before a character.

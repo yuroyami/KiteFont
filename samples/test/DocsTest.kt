@@ -67,6 +67,9 @@ class DocsTest {
         val line = KiteShaper(fonts).shape("office سلام हिन्दी", 1000.0)
         assertEquals(fonts, line.glyphs.map { it.font }.distinct())
         assertTrue(line.glyphs.none { it.gid == 0 })
+        val used = usedGlyphs(KiteShaper(fonts), listOf("office سلام"))
+        assertEquals(mapOf(fonts[0] to line.glyphs.filter { it.font === fonts[0] }.map { it.gid }.toSet()), used.filterKeys { it === fonts[0] })
+        assertEquals(setOf(fonts[0], fonts[1]), used.keys)
     }
 
     @Test
@@ -86,14 +89,14 @@ class DocsTest {
     @Test
     fun aSubsetIsSmallerAndKeepsItsOutlines() {
         val whole = assertNotNull(serif.font.table("CFF ")).size
-        val glyphs = usedGlyphs(serif, listOf("office"))
+        val glyphs = usedGlyphs(serif, listOf("office")).getValue(serif.font)
         val cff = serif.font.subset(glyphs)
         assertEquals(FontSubset.Format.CFF, cff.format)
         assertTrue(cff.bytes.size < whole / 2, "${cff.bytes.size} of $whole bytes")
         assertEquals(glyphs + 0, cff.glyphIds.keys, "four glyphs and the box for a missing character")
 
         val thai = shaper("thai-nogsub.ttf")
-        val trueType = thai.font.subset(usedGlyphs(thai, listOf("ก")))
+        val trueType = thai.font.subset(usedGlyphs(thai, listOf("ก")).getValue(thai.font))
         assertEquals(FontSubset.Format.TRUE_TYPE, trueType.format)
         assertEquals(trueType.glyphIds.size, KiteFont.parse(trueType.bytes).glyphCount)
     }

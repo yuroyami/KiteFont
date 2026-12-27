@@ -2,15 +2,17 @@
 
 A PDF file that embeds a font needs only the glyphs that it uses. A *subset* is a smaller font with those glyphs.
 
-First collect the glyphs:
+First collect the glyphs. Keep them apart for each font, because the same glyph number is another shape in another font:
 
 ```kotlin
-/** The glyphs that [texts] use. */
-fun usedGlyphs(shaper: KiteShaper, texts: List<String>): Set<Int> =
-    texts.flatMap { shaper.shape(it, 1.0).glyphs }.map { it.gid }.toSet()
+/** The glyphs that [texts] use, for each font of [shaper]. */
+fun usedGlyphs(shaper: KiteShaper, texts: List<String>): Map<KiteFont, Set<Int>> =
+    texts.flatMap { shaper.shape(it, 1.0).glyphs }
+        .groupBy({ it.font }, { it.gid })
+        .mapValues { (_, glyphs) -> glyphs.toSet() }
 ```
 
-Then ask the font for them:
+Then ask each font for its glyphs:
 
 ```kotlin
 val subset = font.subset(glyphs)

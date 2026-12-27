@@ -1,6 +1,7 @@
 package io.github.yuroyami.kitefont.samples
 
 import io.github.yuroyami.kitecanvas.vector.KitePath.Segment
+import io.github.yuroyami.kitefont.KiteFont
 import io.github.yuroyami.kitefont.KiteShaper
 
 // [start:svg]
@@ -26,7 +27,9 @@ fun svgOf(shaper: KiteShaper, text: String, size: Double): String {
 // [end:svg]
 
 // [start:glyphs]
-/** The glyphs that [texts] use. */
-fun usedGlyphs(shaper: KiteShaper, texts: List<String>): Set<Int> =
-    texts.flatMap { shaper.shape(it, 1.0).glyphs }.map { it.gid }.toSet()
+/** The glyphs that [texts] use, for each font of [shaper]. */
+fun usedGlyphs(shaper: KiteShaper, texts: List<String>): Map<KiteFont, Set<Int>> =
+    texts.flatMap { shaper.shape(it, 1.0).glyphs }
+        .groupBy({ it.font }, { it.gid })
+        .mapValues { (_, glyphs) -> glyphs.toSet() }
 // [end:glyphs]

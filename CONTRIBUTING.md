@@ -34,6 +34,8 @@ The klib dump covers the native and web platforms. Compile each platform first, 
 
 The pages are in `docs`. Their longer code examples are copies of `samples/src/Guide.kt`. `./kotlin test -p jvm` runs them and checks the copies.
 
+The two Compose examples in `docs/draw-text.md` are the exception, because `samples` has no Compose. No test compiles them. After a change to `KitePath`, `KiteShaper` or `outline`, compare them with the SVG example beside them.
+
 The pictures in `docs/images` come from `samples/src/Pictures.kt`. After a change to the shapes or the places of glyphs, write the pictures again:
 
 ```sh

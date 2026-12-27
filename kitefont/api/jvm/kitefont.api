@@ -433,6 +433,8 @@ public final class io/github/yuroyami/kitefont/ShapedLine {
 	public final fun getText ()Ljava/lang/String;
 	public final fun getVisualText ()Ljava/lang/String;
 	public final fun getWidth ()D
+	public final fun outline (DD)Lio/github/yuroyami/kitecanvas/vector/KitePath;
+	public static synthetic fun outline$default (Lio/github/yuroyami/kitefont/ShapedLine;DDILjava/lang/Object;)Lio/github/yuroyami/kitecanvas/vector/KitePath;
 }
 
 public final class io/github/yuroyami/kitefont/TextShaper {

@@ -9,20 +9,13 @@ import io.github.yuroyami.kitefont.ShapedLine
 fun svgOf(shaper: KiteShaper, text: String, size: Double): String {
     val line = shaper.shape(text, size)
     val path = StringBuilder()
-    for (glyph in line.glyphs) {
-        val outline = glyph.font.outline(glyph.gid, size) ?: continue
-        fun point(x: Double, y: Double) =
-            "${glyph.x + x} ${line.ascent - glyph.y - y} "
-        for (s in outline.segments) when (s) {
-            is Segment.MoveTo -> path.append("M" + point(s.x, s.y))
-            is Segment.LineTo -> path.append("L" + point(s.x, s.y))
-            is Segment.QuadTo ->
-                path.append("Q" + point(s.x1, s.y1) + point(s.x2, s.y2))
-            is Segment.CurveTo ->
-                path.append("C" + point(s.x1, s.y1) + point(s.x2, s.y2))
-                    .append(point(s.x3, s.y3))
-            Segment.Close -> path.append("Z")
-        }
+    for (s in line.outline().segments) when (s) {
+        is Segment.MoveTo -> path.append("M${s.x} ${s.y} ")
+        is Segment.LineTo -> path.append("L${s.x} ${s.y} ")
+        is Segment.QuadTo -> path.append("Q${s.x1} ${s.y1} ${s.x2} ${s.y2} ")
+        is Segment.CurveTo ->
+            path.append("C${s.x1} ${s.y1} ${s.x2} ${s.y2} ${s.x3} ${s.y3} ")
+        Segment.Close -> path.append("Z")
     }
     val height = line.ascent + line.descent
     return """

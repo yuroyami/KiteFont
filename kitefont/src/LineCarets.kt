@@ -10,10 +10,10 @@ import kotlin.math.min
 internal class LineCarets(text: String, private val width: Double, private val rightToLeft: Boolean, cells: List<Cell>) {
 
     /**
-     * The glyphs of one cluster, from [left] to [right], which draw the characters [start] until [end]. [splits] are the places
-     * between the letters of a ligature that its font lists, from the left, or null.
+     * The glyphs of one cluster, from [left] to [right], which draw the characters [start] until [end]. [splits] gives the places
+     * between the letters of a ligature that its font lists, from the left, for a number of places, or null.
      */
-    class Cell(val start: Int, val end: Int, val left: Double, val right: Double, val rightToLeft: Boolean, val splits: DoubleArray?)
+    class Cell(val start: Int, val end: Int, val left: Double, val right: Double, val rightToLeft: Boolean, val splits: (Int) -> DoubleArray?)
 
     /** The first index of each grapheme cluster. */
     private val starts: IntArray
@@ -21,16 +21,22 @@ internal class LineCarets(text: String, private val width: Double, private val r
     private val right: DoubleArray
     private val backward: BooleanArray
 
+    /** True for a cluster of characters that draw nothing, such as a direction mark. It takes no room from a letter. */
+    private val hidden: BooleanArray
+
     init {
         val cps = codePoints(text)
         val breaks = GraphemeBreaks.starts(cps)
         var at = 0
         val found = ArrayList<Int>(cps.size)
+        val drawn = ArrayList<Boolean>(cps.size)
         for ((i, cp) in cps.withIndex()) {
-            if (breaks[i]) found += at
+            if (breaks[i]) { found += at; drawn += false }
+            if (!TextShaper.isDefaultIgnorable(cp)) drawn[drawn.size - 1] = true
             at += if (cp >= 0x10000) 2 else 1
         }
         starts = found.toIntArray()
+        hidden = BooleanArray(starts.size) { !drawn[it] }
         left = DoubleArray(starts.size) { Double.NaN }
         right = DoubleArray(starts.size) { Double.NaN }
         backward = BooleanArray(starts.size) { rightToLeft }
@@ -47,7 +53,9 @@ internal class LineCarets(text: String, private val width: Double, private val r
 
     private fun place(cell: Cell) {
         val first = firstFrom(cell.start)
-        val count = firstFrom(cell.end) - first
+        val end = firstFrom(cell.end)
+        val count = (first until end).count { !hidden[it] }
+        if (first < end && count == 0) return
         if (count == 0) {
             // A mark with a glyph of its own belongs to the letter before it.
             val k = first - 1
@@ -56,17 +64,19 @@ internal class LineCarets(text: String, private val width: Double, private val r
             right[k] = if (right[k].isNaN()) cell.right else max(right[k], cell.right)
             return
         }
-        val splits = cell.splits?.takeIf { it.size == count - 1 }
+        val splits = if (count > 1) cell.splits(count - 1) else null
         fun edge(i: Int) = when (i) {
             0 -> cell.left
             count -> cell.right
             else -> splits?.get(i - 1) ?: (cell.left + (cell.right - cell.left) * i / count)
         }
-        for (i in 0 until count) {
+        var i = 0
+        for (k in first until end) if (!hidden[k]) {
             val slot = if (cell.rightToLeft) count - 1 - i else i
-            left[first + i] = edge(slot)
-            right[first + i] = edge(slot + 1)
-            backward[first + i] = cell.rightToLeft
+            left[k] = edge(slot)
+            right[k] = edge(slot + 1)
+            backward[k] = cell.rightToLeft
+            i++
         }
     }
 

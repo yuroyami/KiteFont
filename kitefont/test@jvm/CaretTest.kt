@@ -39,9 +39,9 @@ class CaretTest {
 
     @Test
     fun a_ligature_with_no_places_splits_into_equal_parts() {
-        // One glyph for x, y with a mark, and z. The font lists no places, or one too few.
-        for (splits in listOf(null, doubleArrayOf(50.0))) {
-            fun carets(rtl: Boolean) = LineCarets("xy\u0301z", 100.0, rtl, listOf(LineCarets.Cell(0, 4, 10.0, 100.0, rtl, splits)))
+        // One glyph for x, y with a mark, and z.
+        run {
+            fun carets(rtl: Boolean) = LineCarets("xy\u0301z", 100.0, rtl, listOf(LineCarets.Cell(0, 4, 10.0, 100.0, rtl) { null }))
             assertNear(listOf(10.0, 40.0, 40.0, 70.0), (0..3).map(carets(false)::caretX))
             assertNear(listOf(100.0, 70.0, 70.0, 40.0), (0..3).map(carets(true)::caretX))
             assertEquals(listOf<Int?>(0, 0, 1, 3), listOf(0.0, 39.0, 41.0, 99.0).map(carets(false)::indexAt))
@@ -114,6 +114,34 @@ class CaretTest {
         val hidden = KiteShaper(serif).shape("\u200B\u200B", 100.0)
         assertEquals(listOf(0.0, 0.0, 0.0), hidden.carets())
         val between = KiteShaper(serif).shape("a\u200Bb", 100.0)
-        assertTrue(between.carets().zipWithNext().all { (a, b) -> a <= b }, "${between.carets()}")
+        assertEquals(listOf(0.0, 56.3, 56.3, between.width), between.carets().map { Math.round(it * 10) / 10.0 }.let { it.dropLast(1) + between.width })
+    }
+
+    @Test
+    fun an_invisible_character_takes_no_room_from_a_letter() {
+        for (fonts in listOf(serif to "ab", arabic to "\u0633\u0628")) {
+            val (font, word) = fonts
+            val plain = KiteShaper(font).shape(word, 1000.0)
+            for (hidden in listOf("\u200B", "\u00AD", "\u2060", "\u200E", "\u200E\u200E\u200E", "\u2068\u2069")) for (at in 0..2) {
+                val line = KiteShaper(font).shape(word.substring(0, at) + hidden + word.substring(at), 1000.0)
+                val letters = (0..1).map { line.caretX(if (it < at) it else it + hidden.length) }
+                if (font === serif) assertNear((0..1).map(plain::caretX), letters)
+                for ((x, letter) in listOf(1.0 to 0, 100.0 to 0, plain.glyphs[1].x + 20 to 1, line.width - 1 to 1)) {
+                    val expected = if (font === serif) letter else 1 - letter
+                    if (font === serif || hidden == "\u2060") assertEquals(expected, line.indexAt(x)?.let { if (it < at) it else it - hidden.length }, "${hidden.length} at $at, $x")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun hostile_carets_do_not_hold_up_a_line() {
+        // A coverage of 60,000 ranges, each of all glyphs.
+        fun u16(vararg v: Int) = v.map(FontBuilder::u16).reduce(ByteArray::plus)
+        val range = u16(0, 0xFFFF, 0)
+        val ranges = ByteArray(60_000 * 6) { range[it % 6] }
+        val table = u16(1, 0, 0, 0, 12, 0) + u16(4, 0) + u16(2, 60_000) + ranges
+        val time = kotlin.time.measureTime { assertNull(Gdef.from(table).ligatureCarets(5, 2)) }
+        assertTrue(time.inWholeMilliseconds < 2000, "$time")
     }
 }

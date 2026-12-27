@@ -22,7 +22,7 @@ Some fonts ask for more space between two lines. `font.lineGap` is that space in
 
 ## Wrap a paragraph
 
-`wrap` gives the lines of a text. No line is wider than `width`:
+`wrap` gives the lines of a text. No line is wider than `width`, unless one letter is:
 
 ```kotlin
 val lines = shaper.wrap(text, size = 16.0, width = 300.0)

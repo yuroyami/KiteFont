@@ -107,16 +107,21 @@ public class TtfCMap private constructor(
                 }
             }
             val ranked = records.filter { rank(it.platform, it.encoding) < UNUSED }.sortedBy { rank(it.platform, it.encoding) }
-            fun read(rec: Record): Subtable {
+            // Each place is read once, and a font with this many broken subtables has no more that count.
+            val seen = HashMap<Int, Subtable>()
+            var broken = 0
+            fun read(rec: Record): Subtable = seen.getOrPut(rec.offset) {
+                if (broken >= 32) return EmptySubtable
                 val base = table.offset + rec.offset
                 // A malformed offset/subtable throws while parsing; treat that like an
                 // unsupported subtable and fall through to the next candidate rather
                 // than failing the whole cmap.
-                return try {
+                try {
                     reader.seek(base)
                     val format = reader.u16()
                     parseSubtable(reader, base, format)
                 } catch (_: RuntimeException) {
+                    broken++
                     EmptySubtable
                 }
             }

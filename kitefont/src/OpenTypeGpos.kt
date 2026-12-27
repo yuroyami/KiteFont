@@ -69,8 +69,9 @@ public class OpenTypeGpos private constructor(
         val active = HashMap<Int, Boolean>()
         val features = planner.featuresOf(script, language)
         val wanted = if (vertical) MARK_FEATURES else FEATURES
-        for ((k, f) in features.withIndex()) {
-            if (f.tag !in wanted && !(k == 0 && f.tag !in OPTIONAL)) continue
+        val required = planner.requiredOf(script, language)
+        for (f in features) {
+            if (f.tag !in wanted && !(f === required && f.tag !in OPTIONAL)) continue
             val marks = f.tag == "mark" || f.tag == "mkmk"
             for (li in f.lookups) active[li] = active[li] == true || marks
         }

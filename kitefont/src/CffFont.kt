@@ -1,8 +1,9 @@
 package io.github.yuroyami.kitefont
 
-import kotlin.math.roundToInt
 import io.github.yuroyami.kitecanvas.vector.KiteMatrix
 import io.github.yuroyami.kitecanvas.vector.KitePath
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * A CFF program (Compact Font Format, Adobe Technical Note 5176), or a CFF2 program at its default
@@ -43,7 +44,7 @@ public class CffFont private constructor(
     private val fdVsindex: IntArray = IntArray(0),
     /** The font units in an em: those of the OpenType font around the program, or its own. */
     public val unitsPerEm: Int = 1000,
-    /** Per FontDict of a CID-keyed program: the map from its units to [unitsPerEm], or null where they are the same. */
+    /** Per FontDict, of which a program with glyph names has one: the map from its units to [unitsPerEm], or null where they are the same. */
     internal val unitMatrices: List<KiteMatrix?> = emptyList(),
     /**
      * The glyph name of each code from 0 to 255 in the encoding of the program itself, null for a code without one. Null
@@ -53,6 +54,8 @@ public class CffFont private constructor(
     /** The CIDs of a CID-keyed program in rising order, each once, and the first glyph of each. */
     private val charsetCids: IntArray = IntArray(0),
     private val charsetGids: IntArray = IntArray(0),
+    /** The size of the local subroutines. FontDicts can share them, and they count once. */
+    private val localSubrBytes: Long = 0,
 ) {
 
     /** The bits of a Private DICT the subsetter re-emits (hints are dropped). */
@@ -61,9 +64,7 @@ public class CffFont private constructor(
     public val numGlyphs: Int get() = charStrings.size
 
     /** The size in bytes of the charstrings and subroutines that this font keeps, for the limit of a font cache. */
-    public val programBytes: Int =
-        // FontDicts can share their subroutines, which are kept once.
-        charStrings.sumOf { it.size } + globalSubrs.sumOf { it.size } + localSubrsPerFd.toSet().sumOf { subrs -> subrs.sumOf { it.size } }
+    public val programBytes: Int by lazy { (sizeOf(charStrings) + sizeOf(globalSubrs) + localSubrBytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
 
     private val outlines = BoundedCache<Int, KitePath>()
 
@@ -144,7 +145,10 @@ public class CffFont private constructor(
         return runCatching { interpreter(glyphId).also { it.interpret() }.advanceWidth }.getOrNull()
     }
 
-    /** Glyph id for a PostScript glyph name; -1 if unknown. */
+    /** [programAdvance] in [unitsPerEm] units an em, like [outline]. It can differ from the advance in a font file around the program. */
+    public fun advance(glyphId: Int): Double? = programAdvance(glyphId)?.let { it * (unitMatrices.getOrNull(fdOf(glyphId))?.a ?: 1.0) }
+
+    /** Glyph id for a PostScript glyph name; -1 if unknown. The first glyph counts when two have the name. */
     public fun glyphIdForName(name: String): Int = nameToGid[name] ?: -1
 
     /**
@@ -216,14 +220,14 @@ public class CffFont private constructor(
             // SIDs 391+ index into our parsed stringIndex.
             // Many glyphs can name one string, which decodes once.
             val decoded = arrayOfNulls<String>(stringIndex.size)
-            val stringResolver: (Int) -> String = { sid ->
+            val stringResolver: (Int) -> String? = { sid ->
                 when {
-                    sid < 0 -> ""
+                    sid < 0 -> null
                     sid < STANDARD_STRINGS.size -> STANDARD_STRINGS[sid]
                     sid - STANDARD_STRINGS.size < stringIndex.size -> (sid - STANDARD_STRINGS.size).let { i ->
                         decoded[i] ?: stringIndex[i].decodeToString().also { decoded[i] = it }
                     }
-                    else -> ""
+                    else -> null
                 }
             }
 
@@ -269,7 +273,7 @@ public class CffFont private constructor(
             }
             val nameToGid = HashMap<String, Int>(numGlyphs)
             for ((gid, gn) in glyphNames.withIndex()) {
-                if (gn != null) nameToGid[gn] = gid
+                if (gn != null && gn !in nameToGid) nameToGid[gn] = gid
             }
             val encodingOffset = (topDict[16]?.firstOrNull() as? Double)?.toInt() ?: 0
             val builtInEncoding = if (isCidKeyed) null else {
@@ -291,6 +295,10 @@ public class CffFont private constructor(
                 listOf(topMatrix)
             }
             val units = unitsOf(unitsPerEm, fontMatrices)
+            // In a font file, the head table tells the scale, and the matrix of a program with glyph names only its shape, as in FreeType.
+            val matrices = if (isCidKeyed || unitsPerEm == null) fontMatrices else fontMatrices.map { m ->
+                m?.takeIf { it.d != 0.0 }?.let { (1.0 / (abs(it.d) * units)).let { s -> KiteMatrix(it.a * s, it.b * s, it.c * s, it.d * s, it.e * s, it.f * s) } }
+            }
 
             return CffFont(
                 name = name,
@@ -305,10 +313,11 @@ public class CffFont private constructor(
                 isCidKeyed = isCidKeyed,
                 fdPrivates = priv.fdPrivates,
                 unitsPerEm = units,
-                unitMatrices = if (isCidKeyed) fontMatrices.map { unitMatrix(it, units) } else emptyList(),
+                unitMatrices = matrices.map { unitMatrix(it, units) },
                 builtInEncoding = builtInEncoding,
                 charsetCids = charsetCids,
                 charsetGids = charsetGids,
+                localSubrBytes = priv.localSubrBytes,
             )
         }
 
@@ -317,7 +326,7 @@ public class CffFont private constructor(
          * StandardEncoding, and 1, the Expert encoding, gives null. Format 0 lists one code for each glyph, format 1
          * lists ranges of codes, and the high bit of the format adds more codes, each with the name of its glyph.
          */
-        private fun readEncoding(reader: TtfReader, offset: Int, glyphNames: Array<String?>, nameOf: (Int) -> String): List<String?>? {
+        private fun readEncoding(reader: TtfReader, offset: Int, glyphNames: Array<String?>, nameOf: (Int) -> String?): List<String?>? {
             if (offset == 0) return Encodings.standardEncoding.asList()
             if (offset == 1) return null
             reader.seek(offset)
@@ -422,6 +431,7 @@ public class CffFont private constructor(
                 fdVsindex = vsindexes,
                 unitsPerEm = units,
                 unitMatrices = fontMatrices.map { unitMatrix(it, units) },
+                localSubrBytes = subrsAt.values.sumOf(::sizeOf),
             )
         }
 
@@ -630,7 +640,10 @@ public class CffFont private constructor(
             val fdPrivates: List<FdPrivate>,
             /** Each FontDict's own `FontMatrix`, null where it has none. Empty for a non-CID font. */
             val fdMatrices: List<KiteMatrix?> = emptyList(),
+            val localSubrBytes: Long,
         )
+
+        private fun sizeOf(items: List<ByteArray>): Long = items.sumOf { it.size.toLong() }
 
         private fun parsePrivateAndFdData(
             reader: TtfReader,
@@ -646,11 +659,11 @@ public class CffFont private constructor(
                 val fdPrivates = mutableListOf<FdPrivate>()
                 val fdMatrices = mutableListOf<KiteMatrix?>()
                 var defaultW = 0.0; var nominalW = 0.0
+                val subrsAt = HashMap<Int, List<ByteArray>>()
                 if (fdArrayOffset > 0) {
                     reader.seek(fdArrayOffset)
                     val fdArray = readIndex(reader)
                     if (fdArray.size > 256) throw FontFormatException("CFF: ${fdArray.size} FontDicts, where an FDSelect names 256")
-                    val subrsAt = HashMap<Int, List<ByteArray>>()
                     for (entry in fdArray) {
                         val dict = parseDict(entry)
                         val (subrs, dW, nW) = readPrivate(reader, dict, subrsAt)
@@ -661,10 +674,10 @@ public class CffFont private constructor(
                         if (nominalW == 0.0) nominalW = nW
                     }
                 }
-                return PrivateData(locals, defaultW, nominalW, fdSelect, fdPrivates, fdMatrices)
+                return PrivateData(locals, defaultW, nominalW, fdSelect, fdPrivates, fdMatrices, subrsAt.values.sumOf(::sizeOf))
             } else {
                 val (subrs, dW, nW) = readPrivate(reader, topDict, HashMap())
-                return PrivateData(listOf(subrs), dW, nW, IntArray(0), listOf(FdPrivate(dW, nW)))
+                return PrivateData(listOf(subrs), dW, nW, IntArray(0), listOf(FdPrivate(dW, nW)), localSubrBytes = sizeOf(subrs))
             }
         }
 

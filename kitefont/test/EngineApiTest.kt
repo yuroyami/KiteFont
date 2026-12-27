@@ -5,13 +5,18 @@ import io.github.yuroyami.kitefont.FontBuilder.bytes
 import io.github.yuroyami.kitefont.FontBuilder.num
 import io.github.yuroyami.kitefont.FontBuilder.u16
 import io.github.yuroyami.kitefont.FontBuilder.u32
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /** The parts of the engine behind [KiteFontEngineApi] that the library itself does not use. */
 class EngineApiTest {
@@ -79,6 +84,56 @@ class EngineApiTest {
         assertEquals(2 * BOX.size, font.programBytes)
     }
 
+    /** `FontMatrix` with the six [values], thousandths of an em. */
+    private fun fontMatrix(vararg values: Double): ByteArray = values.fold(ByteArray(0)) { all, v -> all + real(v / 1000) } + bytes(12, 7)
+
+    /** A DICT number such as 0.0005 in the form of nibbles. */
+    private fun real(v: Double): ByteArray {
+        val ten = (v * 1e7).roundToInt()
+        val nibbles = (if (ten < 0) "e" else "") + abs(ten).toString() + "c7f"
+        return bytes(30) + (nibbles + if (nibbles.length % 2 == 1) "f" else "").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+
+    @Test
+    fun the_matrix_of_a_program_with_names_shapes_its_glyphs() {
+        val oblique = FontBuilder.cff(List(2) { BOX }, top = fontMatrix(1.0, 0.0, 0.2, 1.0, 0.0, 0.0))
+        for (units in listOf(null, 1000, 2000)) {
+            val box = FontBuilder.box(CffFont.parse(oblique, units).outline(1))
+            assertEquals(640.0, box.maxX - box.minX, 1e-6, "500 wide, and 700 high at a slope of 0.2, in $units")
+        }
+        val narrow = CffFont.parse(FontBuilder.cff(List(2) { BOX }, top = fontMatrix(0.5, 0.0, 0.0, 1.0, 0.0, 0.0)), 1000)
+        assertEquals(listOf(250.0, 700.0), FontBuilder.box(narrow.outline(1)).let { listOf(it.maxX - it.minX, it.maxY - it.minY) })
+        // The scale of a program in a font file is that of the head table.
+        val half = CffFont.parse(FontBuilder.cff(List(2) { BOX }, top = fontMatrix(0.5, 0.0, 0.0, 0.5, 0.0, 0.0)), 1000)
+        assertEquals(500.0, FontBuilder.box(half.outline(1)).let { it.maxX - it.minX })
+    }
+
+    @Test
+    fun the_advance_is_in_the_units_of_the_font() {
+        val glyph = num(700) + num(0) + num(0) + bytes(21) + num(500) + num(0) + bytes(5) + num(0) + num(500) + bytes(5, 14)
+        val font = CffFont.parse(FontBuilder.cidCff(List(2) { glyph }, listOf(FontBuilder.HALF), bytes(0, 0, 0)), 1000)
+        assertEquals(listOf<Double?>(700.0, 350.0, null), listOf(font.programAdvance(1), font.advance(1), font.advance(2)))
+    }
+
+    @Test
+    fun a_name_that_two_glyphs_share_means_the_first() {
+        val font = CffFont.parse(FontBuilder.cff(List(4) { BOX }, charset = bytes(0) + u16(34) + u16(34) + u16(9000)))
+        assertEquals(1, font.glyphIdForName("A"))
+        assertEquals(listOf(".notdef", "A", "A", null), font.glyphNames, "the string 9000 is not in the font")
+        assertEquals(-1, font.glyphIdForName(""))
+    }
+
+    @Test
+    fun a_program_can_be_written_from_charstrings() {
+        val path = CffFont.parse(FontBuilder.cff(List(2) { BOX })).outline(1)
+        val bytes = Cff2Converter.cidKeyed("Drawn", listOf(Cff2Converter.charString(null), Cff2Converter.charString(path, 640.0)), 1200)
+        val font = CffFont.parse(bytes)
+        assertEquals(listOf<Any>("Drawn", 1200, true, 2), listOf(font.name, font.unitsPerEm, font.isCidKeyed, font.numGlyphs))
+        assertEquals(500.0, FontBuilder.box(font.outline(font.glyphIdForCid(1))).let { it.maxX - it.minX }, 1e-6)
+        assertEquals(640.0, font.advance(1))
+        assertFailsWith<IllegalArgumentException> { Cff2Converter.cidKeyed("None", emptyList(), 1000) }
+    }
+
     /* ── cmap ── */
 
     private fun font(cmap: ByteArray) = TrueTypeFont.parse(
@@ -121,6 +176,22 @@ class EngineApiTest {
         val none = font(cmap(Triple(3, 3, format6(0x41, 1)))).cmap
         assertEquals(listOf(false, false, true), none.kind())
         assertEquals(0, none.glyphIdForSymbol(0x41))
+    }
+
+    @Test
+    fun a_cmap_of_many_broken_subtables_reads_soon() {
+        // Every record points at one subtable that ends too early, or at a place of its own.
+        for (step in listOf(0, 1)) {
+            val count = 20_000
+            val body = u16(6) + u16(12) + u16(0) + u16(0) + u16(0xFFFF)
+            var out = ByteArray(4 + 8 * count + body.size + 100_000)
+            (u16(0) + u16(count)).copyInto(out)
+            for (i in 0 until count) (u16(1) + u16(0) + u32(4 + 8 * count + i * step)).copyInto(out, 4 + 8 * i)
+            body.copyInto(out, 4 + 8 * count)
+            out += ByteArray(2)
+            val time = measureTime { assertEquals(0, font(out).cmap.glyphIdForMacRoman(0x41)) }
+            assertTrue(time < 5.seconds, "$time")
+        }
     }
 
     /* ── glyf past the end ── */
@@ -178,6 +249,21 @@ class EngineApiTest {
         assertEquals(3 to 0, ligature.components to ligature.component)
         assertEquals(2, mark.component)
         assertFalse(mark.ligated)
+    }
+
+    @Test
+    fun the_tables_of_the_caller_do_not_change() {
+        val head = ByteArray(56) { 7 }
+        SfntWriter.assemble(mapOf("head" to head))
+        assertContentEquals(ByteArray(56) { 7 }, head)
+    }
+
+    @Test
+    fun a_cut_font_without_its_last_tables_still_gives_a_subset() {
+        val tables = FontBuilder.glyfTables(listOf(FontBuilder.NONE, FontBuilder.square(0, 500)), List(2) { 500 to 0 })
+        val file = FontBuilder.sfnt(tables + ("name" to ByteArray(40)) + ("OS/2" to ByteArray(96)))
+        val font = KiteFont.parse(file.copyOf(file.size - 100), 0, allowCutGlyphs = true)
+        assertNotNull(KiteFont.parse(font.subset(setOf(1)).bytes).outline(1))
     }
 
     @Test

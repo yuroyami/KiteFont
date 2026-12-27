@@ -47,7 +47,9 @@ public class KiteFont private constructor(
         val usable = a > 0.0 && d >= 0.0 && (a + d) / unitsPerEm in 0.5..3.0
         ascent = if (usable) a else unitsPerEm * 0.8
         descent = if (usable) d else unitsPerEm * 0.2
-        lineGap = if (usable) tables.hhea.lineGap.coerceAtLeast(0).toDouble() else 0.0
+        val gap = tables.hhea.lineGap.toDouble()
+        // More than 3 em is damage, as for the height.
+        lineGap = if (usable && gap / unitsPerEm in 0.0..3.0) gap else 0.0
     }
 
     private val description by lazy {

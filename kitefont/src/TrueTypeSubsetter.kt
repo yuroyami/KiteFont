@@ -95,7 +95,7 @@ public object TrueTypeSubsetter {
             "glyf" to glyf.toByteArray(),
         )
         // Offsets inside these tables count from the table, so a copy stays valid.
-        for (tag in COPY_VERBATIM) font.rawTable(tag)?.let { out[tag] = it }
+        for (tag in COPY_VERBATIM) font.optionalTable(tag)?.let { out[tag] = it }
 
         return Subset(SfntWriter.assemble(out), oldToNew)
     }

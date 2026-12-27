@@ -36,8 +36,8 @@ class DocsTest {
 
     @Test
     fun theFirstExamplePrintsTheLinesOfTheReadme() {
-        val printed = serif.shape("office", size = 100.0).glyphs.map { "${it.text} at ${it.x}" }
-        assertEquals(listOf("o at 0.0", "ffi at 57.7", "c at 157.9", "e at 207.1"), printed)
+        val printed = serif.shape("waffle", size = 100.0).glyphs.map { "${it.text} at ${it.x}" }
+        assertEquals(listOf("w at 0.0", "a at 86.2", "ffl at 142.5", "e at 242.6"), printed)
         for (page in listOf("README.md", "docs/index.md")) {
             val lines = File(root, page).readLines().map { it.trim().removePrefix("// ") }
             assertTrue(lines.containsAll(printed), page)

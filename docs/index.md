@@ -66,7 +66,7 @@ font.isItalic    // false
 `KiteShaper` turns a string into a `ShapedLine`:
 
 ```kotlin
-val line = KiteShaper(font).shape("office", size = 100.0)
+val line = KiteShaper(font).shape("waffle", size = 100.0)
 
 for (glyph in line.glyphs) {
     println("${glyph.text} at ${glyph.x}")
@@ -74,13 +74,13 @@ for (glyph in line.glyphs) {
 ```
 
 ```text
-o at 0.0
-ffi at 57.7
-c at 157.9
-e at 207.1
+w at 0.0
+a at 86.2
+ffl at 142.5
+e at 242.6
 ```
 
-Six letters give four glyphs, because Noto Serif has one glyph for *ffi*. Another font gives other numbers.
+Six letters give four glyphs, because Noto Serif has one glyph for *ffl*. Another font gives other numbers.
 
 | Property | Meaning |
 |---|---|

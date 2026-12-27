@@ -5,6 +5,10 @@ import java.nio.file.Path
 import kotlin.io.path.copyTo
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.inputStream
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
@@ -32,8 +36,10 @@ private class PackedPlatform(val name: String, val module: MavenModule, val meta
  *
  * The result has a root module with everything for the common code and the JS, Wasm and Native platforms. The modules
  * for JVM and Android are copied unchanged, because KARs don't cover these platforms.
+ *
+ * The KAR has a copy of each of [legalFiles] next to its manifest.
  */
-internal fun repackAsKar(standard: MavenModule, karRepository: Path): PackedKar {
+internal fun repackAsKar(standard: MavenModule, karRepository: Path, legalFiles: List<Path> = emptyList()): PackedKar {
     val rootMetadata = readModuleMetadata(standard.file(".module"))
     val (packedVariants, separateVariants) = rootMetadata.variants
         .filter { it.delegateArtifactId != null }
@@ -60,7 +66,7 @@ internal fun repackAsKar(standard: MavenModule, karRepository: Path): PackedKar 
     root.directory.createDirectories()
 
     val kar = root.file(".kar.xz")
-    writeKar(standard, platforms, kar)
+    writeKar(standard, platforms, legalFiles, kar)
 
     val platformModules = platforms.map { it.module }
     val sourcesJar = mergeJarsOf(listOf(standard) + platformModules, "-sources.jar", root)
@@ -98,8 +104,16 @@ private fun incompleteMessage(library: MavenModule, platforms: List<String>) =
             "metadata promises, so build it on a machine that supports all platforms of the library, and make sure " +
             "that each of them has source files."
 
-private fun writeKar(standard: MavenModule, platforms: List<PackedPlatform>, kar: Path) {
+/** Finds the license and the notices of a project, for example `LICENSE`, `NOTICE.txt` or `COPYING.md`. */
+internal fun findLegalFiles(projectDir: Path): List<Path> = projectDir.listDirectoryEntries()
+    .filter { it.isRegularFile() && LEGAL_FILE.matches(it.name) }
+    .sortedBy { it.name }
+
+private val LEGAL_FILE = Regex("(LICEN[SC]E|NOTICE|COPYING)([.-].*)?", RegexOption.IGNORE_CASE)
+
+private fun writeKar(standard: MavenModule, platforms: List<PackedPlatform>, legalFiles: List<Path>, kar: Path) {
     KarWriter().use { writer ->
+        for (file in legalFiles) writer.addFile(file.name) { file.inputStream() }
         // The root module's jar has a directory with metadata for each shared source set.
         writer.addZip(standard.file(".jar")) { path ->
             when {

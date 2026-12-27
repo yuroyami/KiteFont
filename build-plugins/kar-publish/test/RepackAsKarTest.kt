@@ -6,11 +6,13 @@ import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import kotlin.io.path.copyTo
+import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.inputStream
 import kotlin.io.path.outputStream
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
@@ -40,6 +42,20 @@ class RepackAsKarTest {
                 "resources/js/files/text.txt" to "resource",
             ),
             unpack(kar.file).filterNot { it.key.endsWith("/") },
+        )
+    }
+
+    @Test
+    fun `stores the license and the notices of the project in the archive`() {
+        val project = dir.resolve("project").createDirectories()
+        for (name in listOf("LICENSE", "NOTICE.txt", "README.md", "LICENSES", "notices")) project.resolve(name).writeText("text of $name")
+        project.resolve("license-reports").createDirectories()
+
+        val kar = repackAsKar(writeStandardLibrary(dir.resolve("standard")), dir.resolve("kar"), findLegalFiles(project)).file
+
+        assertEquals(
+            mapOf("LICENSE" to "text of LICENSE", "NOTICE.txt" to "text of NOTICE.txt"),
+            unpack(kar).filterKeys { '/' !in it && it != "manifest.json" },
         )
     }
 

@@ -3,6 +3,7 @@
 
 Each module needs its .kar.xz file, and one artifact each for jvm and android if it has these platforms.
 The KAR must hold the klib of every other platform and nothing for a platform that module.yaml does not name.
+The KAR also needs the LICENSE and NOTICE of the repository.
 Each artifact needs its sources, javadoc, POM and Gradle module file. Every file needs .asc, .md5 and .sha1.
 
 Usage: python3 .github/scripts/check-kar-zip.py <zip> <version> <module>...
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GROUP = "io/github/yuroyami"
 SIDE_FILES = (".asc", ".md5", ".sha1")
 EXTRA_CHECKSUMS = (".sha256", ".sha512")
+LEGAL = ("LICENSE", "NOTICE")
 SEPARATE = {"jvm": ".jar", "android": ".aar"}
 
 
@@ -30,10 +32,12 @@ def platforms(module):
     return re.findall(r"- (\w+)", block.group(1))
 
 
-def platforms_in_kar(data):
-    """The platforms whose klib is in the KAR, which is a zip file inside an XZ stream."""
+def read_kar(data):
+    """The platforms whose klib is in the KAR, which is a zip file inside an XZ stream, and the missing legal files."""
     with zipfile.ZipFile(io.BytesIO(lzma.decompress(data))) as kar:
-        return {n.split("/")[1] for n in kar.namelist() if re.fullmatch(r"platform/\w+/default/manifest", n)}
+        names = kar.namelist()
+        missing = [n for n in LEGAL if n not in names or kar.read(n) != (ROOT / n).read_bytes()]
+        return {n.split("/")[1] for n in names if re.fullmatch(r"platform/\w+/default/manifest", n)}, missing
 
 
 def main():
@@ -61,7 +65,8 @@ def main():
             kar = f"{GROUP}/{module}/{version}/{module}-{version}.kar.xz"
             if kar in files:
                 expected = {p for p in declared if p not in SEPARATE}
-                found = platforms_in_kar(bundle.read(kar))
+                found, missing = read_kar(bundle.read(kar))
+                errors += [f"{module}: the KAR has no {n} of the repository" for n in missing]
                 packed += len(found)
                 errors += [f"{module}: the KAR has no klib for {p}" for p in sorted(expected - found)]
                 errors += [f"{module}: the KAR has a klib for {p}, not in module.yaml" for p in sorted(found - expected)]

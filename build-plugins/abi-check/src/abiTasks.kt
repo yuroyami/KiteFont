@@ -92,13 +92,16 @@ fun checkJvmAbi(
     @Input(inferTaskDependency = false) committedDump: Path,
 ) = compareDumps(moduleName, builtDump, committedDump, "updateAbi")
 
-/** Fails when the built klib dump differs from the committed one. Line endings are ignored. */
+/** Fails when the built klib dump differs from the committed one. Line endings are ignored. Does nothing without [platforms]. */
 @TaskAction(ExecutionAvoidance.Disabled)
 fun checkKlibAbi(
     moduleName: String,
+    platforms: List<String>,
     @Input builtDump: Path,
     @Input(inferTaskDependency = false) committedDump: Path,
-) = compareDumps(moduleName, builtDump, committedDump, "updateKlibAbi")
+) {
+    if (platforms.isNotEmpty()) compareDumps(moduleName, builtDump, committedDump, "updateKlibAbi")
+}
 
 private fun compareDumps(moduleName: String, builtDump: Path, committedDump: Path, updateCommand: String) {
     check(committedDump.exists()) {
@@ -141,11 +144,12 @@ fun dumpKlibAbi(
     for (platform in platforms) {
         val task = platform.replaceFirstChar { it.uppercase() }
         // Native platforms compile a debug and a release klib. Web platforms compile one. The newest one counts.
+        val release = if (platform == "js" || platform.startsWith("wasm")) "" else "Release"
         val klib = listOf("Debug", "Release", "").map { "_${moduleName}_compile$task$it" }
             .map { Path(buildDir, "tasks", it, "$moduleName.klib") }
             .filter { it.exists() }
             .maxByOrNull { it.getLastModifiedTime() }
-            ?: error("No $platform klib of $moduleName. Run `./kotlin task :$moduleName:compile${task}Release` first.")
+            ?: error("No $platform klib of $moduleName. Run `./kotlin task :$moduleName:compile$task$release` first.")
         val dump = tools.extractKlibAbi(klib.toFile())
         println("$platform: ${dump.targets}")
         merged.merge(dump)

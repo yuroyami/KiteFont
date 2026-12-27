@@ -33,7 +33,7 @@ fun packKar(
     try {
         val standard = MavenModule(temporaryDir, group, artifactId ?: moduleName, version)
         publishInStandardFormat(moduleName, projectDir, standard)
-        val kar = repackAsKar(standard, karRepository)
+        val kar = repackAsKar(standard, karRepository, findLegalFiles(projectDir))
         println("Packed ${kar.platformNames.sorted().joinToString()} into ${kar.file.name} (${kar.file.fileSize()} bytes)")
         println("The publication is in $karRepository")
     } finally {

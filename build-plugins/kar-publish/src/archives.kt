@@ -21,6 +21,7 @@ import kotlin.io.path.outputStream
  * `PackKotlinArchiveTask` in the Kotlin repository):
  * ```
  * manifest.json
+ * LICENSE, NOTICE, …                       the legal files of the project, which Kotlin's plugin does not add
  * metadata/kotlin-project-structure-metadata.json
  * metadata/<source set>/…                  the unpacked metadata klib of a shared source set
  * metadata/<source set>-cinterop/…         its commonized cinterop klibs
@@ -50,7 +51,7 @@ internal class KarWriter : AutoCloseable {
         }
     }
 
-    private fun addFile(path: String, open: () -> InputStream) {
+    fun addFile(path: String, open: () -> InputStream) {
         check(files.put(path, open) == null) { "Two different files would be stored as '$path' in the KAR" }
         addDirectory(path.substringBeforeLast('/', missingDelimiterValue = ""))
     }

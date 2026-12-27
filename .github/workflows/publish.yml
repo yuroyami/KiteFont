@@ -58,9 +58,11 @@ jobs:
           fi
 
       # One platform of each compiler: JVM, WebAssembly and native. The toolchain has no test task for js.
+      # The samples hold the code and the pictures of the docs.
       - name: Test
         run: |
           for platform in jvm wasmJs macosArm64; do ./kotlin test -p "$platform" -m kitefont; done
+          ./kotlin test -p jvm -m samples
 
       # The toolchain starts one 3 GB compiler for each native task with no limit, so each call compiles one platform.
       - name: Compile every platform, one at a time

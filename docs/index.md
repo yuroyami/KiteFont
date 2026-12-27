@@ -50,6 +50,15 @@ Keep the font and use it again. It remembers the outlines that it drew last, and
 
 Bytes that are not a font throw a `FontFormatException`. `KiteFont.parseOrNull` gives null instead.
 
+The font tells its name and style:
+
+```kotlin
+font.familyName  // Noto Serif
+font.styleName   // Regular
+font.weight      // 400, and 700 for bold
+font.isItalic    // false
+```
+
 ## Shape a line
 
 `KiteShaper` turns a string into a `ShapedLine`:

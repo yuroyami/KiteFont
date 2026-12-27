@@ -18,6 +18,8 @@ In Noto Serif, this gives 41.7 pixels.
 val height = line.ascent + line.descent
 ```
 
+Some fonts ask for more space between two lines. `font.lineGap` is that space in font units, where `font.unitsPerEm` units are the text size.
+
 ## Wrap a paragraph
 
 KiteFont shapes one line at a time. This function adds words to a line until it is full:

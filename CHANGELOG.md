@@ -2,6 +2,7 @@
 
 ## 0.2.0
 
+- `KiteFont` tells its `familyName`, `styleName`, `weight`, `isItalic`, `lineGap`, `capHeight`, `xHeight`, `underlinePosition` and `underlineThickness`.
 - The parts of the font engine that a document engine needs, such as a PDF reader, are public behind `@OptIn(KiteFontEngineApi::class)`. They can change in any minor release.
 - New engine functions open a font whose `glyf` table is cut off, find a CFF glyph by its name or CID, read the symbol and Mac Roman subtables of `cmap`, place one mark on one base, and place a run that goes down the page.
 

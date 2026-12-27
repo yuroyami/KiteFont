@@ -199,6 +199,9 @@ test-settings@androidNativeX64:
     freeCompilerArgs: [ -module-name=kitefont_test, -Xshort-module-name=kitefont_test ]
 
 plugins:
+  # Publishes the library as a Kotlin Archive (KAR). A copy of https://github.com/yuroyami/kar-publish, tag v0.1.0.
+  # Do not edit the copy.
+  kar-publish: enabled
   abi-check:
     enabled: true
     # The klibAbi check reads the klibs of these platforms, so run `./kotlin build` first.

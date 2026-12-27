@@ -38,14 +38,16 @@ fun main() {
 
 ```kotlin
 // Gradle
-implementation("io.github.yuroyami:kitefont:0.1.0")
+implementation("io.github.yuroyami:kitefont:0.2.0")
 ```
 
 ```yaml
 # Kotlin Toolchain, in module.yaml
 dependencies:
-  - io.github.yuroyami:kitefont:0.1.0
+  - io.github.yuroyami:kitefont:0.2.0
 ```
+
+A multiplatform project needs Kotlin 2.5.0 or newer with Gradle, or Kotlin Toolchain 0.15.0 or newer, because the library is a Kotlin Archive (KAR). A project for only the JVM or Android can use any version with `kitefont-jvm` or `kitefont-android`.
 
 ## Guide
 

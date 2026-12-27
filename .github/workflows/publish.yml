@@ -1,6 +1,6 @@
 name: Publish
 
-# Builds, checks, signs and uploads KiteFont to Maven Central. It runs when a GitHub release is published.
+# Builds, checks, signs and uploads KiteFont to Maven Central as a Kotlin Archive (KAR). It runs when a GitHub release is published.
 # Started by hand, it does everything except the upload. Central publishes the files after its own checks.
 #
 # Repository secrets: MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD (a Central Portal token),
@@ -73,23 +73,29 @@ jobs:
             echo "::endgroup::"
           done
           ./kotlin build -p jvm -p android -m kitefont
+          ./kotlin task :kitefont:assembleMetadata
 
       - name: Check the public API against the dumps
         run: |
           ./kotlin check abi
           ./kotlin check klibAbi
 
-      - name: Build and sign into Maven Local
+      - name: Build and sign the Maven Central zip
         env:
           KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./kotlin publish mavenLocal -m kitefont
+        run: .github/scripts/kar-zip.sh build/central-bundle.zip kitefont
 
+      - name: Check the zip
+        run: |
+          version=$(awk '/^  publishing:/ { found = 1 } found && /^    version:/ { print $2; exit }' library.module-template.yaml)
+          python3 .github/scripts/check-kar-zip.py build/central-bundle.zip "$version" kitefont
+
+      # AUTOMATIC: Central publishes the deployment as soon as its own checks pass.
       - name: Upload to Maven Central
         if: ${{ github.event_name == 'release' }}
         env:
-          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          KOTLIN_TOOLCHAIN_MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-          KOTLIN_TOOLCHAIN_SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          KOTLIN_TOOLCHAIN_SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./kotlin publish mavenCentral -m kitefont
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: .github/scripts/central-upload.sh build/central-bundle.zip "KiteFont ${TAG#v}" AUTOMATIC

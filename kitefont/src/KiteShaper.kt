@@ -105,7 +105,7 @@ public class KiteShaper(fonts: List<KiteFont>) {
             // A line separator or a form feed ends a line, and the paragraph goes on.
             var end = start
             while (end < cps.size && !LineBreaks.isNewline(cps[end])) end++
-            val before = widths(paragraph, start, end, size)
+            val before = widths(paragraph, start, end, size, letters)
             var from = start
             do from = addLine(paragraph, from, start, end, before, nextBreak, nextLetter, solid, size, width, out) while (from < end)
             if (end == cps.size) return
@@ -153,16 +153,33 @@ public class KiteShaper(fonts: List<KiteFont>) {
         if (to < 0) {
             to = minOf(nextLetter[from], end)
             line = line(paragraph, from, trimmed(to), size)
+            // The spaces after a letter that is too wide would start the next line.
+            while (to < end && nextLetter[to] == to + 1 && isBreakingSpace(paragraph.cps[to])) to++
         }
         out += line!!
         return to
     }
 
-    /** The width of the text before each of the characters [from] until [to], and before [to], in one line. */
-    private fun widths(paragraph: Paragraph, from: Int, to: Int, size: Double): DoubleArray {
+    /**
+     * The width of the text before each of the characters [from] until [to], and before [to], in one line. The letters of a
+     * ligature share its width, and [letters] tells where a letter starts.
+     */
+    private fun widths(paragraph: Paragraph, from: Int, to: Int, size: Double, letters: BooleanArray): DoubleArray {
+        val clusters = DoubleArray(to - from) { Double.NaN }
+        for (g in glyphs(paragraph, from, to)) {
+            val width = g.advance * size / fonts[g.font].unitsPerEm
+            clusters[g.cluster] = if (clusters[g.cluster].isNaN()) width else clusters[g.cluster] + width
+        }
         val out = DoubleArray(to - from + 1)
-        for (g in glyphs(paragraph, from, to)) out[g.cluster + 1] += g.advance * size / fonts[g.font].unitsPerEm
-        for (i in 1 until out.size) out[i] += out[i - 1]
+        var start = 0
+        while (start < clusters.size) {
+            var end = start + 1
+            while (end < clusters.size && clusters[end].isNaN()) end++
+            val count = maxOf(1, (start until end).count { letters[from + it] })
+            val share = if (clusters[start].isNaN()) 0.0 else clusters[start] / count
+            for (i in start until end) out[i + 1] = out[i] + if (letters[from + i] || count == 1 && i == start) share else 0.0
+            start = end
+        }
         return out
     }
 
@@ -239,7 +256,9 @@ public class KiteShaper(fonts: List<KiteFont>) {
         }
         val cells = told.map { g ->
             val x = left.getValue(g.cluster)
-            val splits = fonts[g.font].gdef.ligatureCarets(g.gid)?.let { c -> DoubleArray(c.size) { x + pen.scaled(g.font, c[it].toLong()) } }
+            val splits = { count: Int ->
+                fonts[g.font].gdef.ligatureCarets(g.gid, count)?.let { c -> DoubleArray(count) { x + c[it] * size / fonts[g.font].unitsPerEm } }
+            }
             LineCarets.Cell(index(g.textStart), index(g.textEnd), x, right.getValue(g.cluster), g.level % 2 == 1, splits)
         }
         // The fonts of the line decide its height, and the first one always counts, so that a line does not shrink without it.

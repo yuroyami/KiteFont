@@ -52,6 +52,9 @@ class WrapTest {
         // Not between a letter and its mark, and each line has at least one letter.
         assertEquals(listOf("a", "x\u0301", "b"), wrap("ax\u0301b", 0.0))
         assertEquals(listOf("a", "x\u0301", "b"), wrap("ax\u0301b", -5.0))
+        // The spaces after a letter that is too wide start no line.
+        assertEquals(listOf("a", "b", "c", "d"), wrap("ab  cd", 0.0))
+        assertEquals(listOf("W", "i"), wrap("W i", 60.0))
         assertEquals(listOf("so", "wo", "rd", "so"), wrap("so word so", width("wo")))
     }
 
@@ -94,6 +97,8 @@ class WrapTest {
             val lines = shaper.wrap(text, 100.0, width)
             var at = 0
             for (line in lines) {
+                val inside = line.start > 0 && !LineBreaks.isNewline(text[line.start - 1].code)
+                assertTrue(!inside || line.text.isEmpty() && line.start == text.length || !line.text.startsWith(" ") && line.text.isNotEmpty(), "'$text' at $width: '${line.text}' at ${line.start}")
                 assertTrue(line.start >= at && text.substring(at, line.start).all { it.isWhitespace() }, "'$text' at $width: characters are lost before ${line.start}")
                 assertEquals(line.text, text.substring(line.start, line.start + line.text.length))
                 assertTrue(line.width <= width || GraphemeBreaks.starts(codePoints(line.text)).count { it } <= 2, "'$text': '${line.text}' is ${line.width} of $width")

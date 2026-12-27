@@ -69,6 +69,8 @@ internal class Coverage(private val starts: IntArray, private val ends: IntArray
         return if (i < 0) -1 else firstIndex[i] + (gid - starts[i])
     }
 
+    fun glyphs(): Sequence<Int> = starts.indices.asSequence().flatMap { starts[it]..ends[it] }
+
     operator fun contains(gid: Int): Boolean = search(starts, ends, gid) >= 0
 }
 
@@ -124,7 +126,12 @@ internal class LayoutShared(private val reader: LayoutReader) {
 
 /** The glyph classes, the mark attachment classes and the mark sets of GDEF, which the lookup flags read. */
 @KiteFontEngineApi
-public class Gdef internal constructor(private val glyphClasses: ClassDef?, private val markAttach: ClassDef, private val markSets: List<Coverage>) {
+public class Gdef internal constructor(private val glyphClasses: ClassDef?, private val markAttach: ClassDef, private val markSets: List<Coverage>, private val table: ByteArray? = null) {
+
+    private val carets by lazy { runCatching { table?.let(::readCarets) }.getOrNull() ?: emptyMap() }
+
+    /** The places between the letters of the ligature [gid] in font units, from the left, or null when the font lists none. */
+    internal fun ligatureCarets(gid: Int): IntArray? = carets[gid]
 
     /** The class of [g]. Without a class table, it comes from what the shaper knows about the glyph. */
     public fun classOf(g: GsubGlyph): Int {
@@ -152,6 +159,28 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
             }
             else -> false
         }
+    }
+
+    /** The LigCaretList of [table]. A caret at a point of the outline (format 2) is not read, and its glyph has none then. */
+    private fun readCarets(table: ByteArray): Map<Int, IntArray> {
+        val r = LayoutReader(table)
+        r.seek(8)
+        val list = r.u16()
+        if (list == 0) return emptyMap()
+        r.seek(list)
+        val coverage = LayoutShared(r).coverage(list + r.u16())
+        val glyphs = r.u16s(r.count())
+        val out = HashMap<Int, IntArray>()
+        for (gid in coverage.glyphs()) {
+            val glyph = list + (glyphs.getOrNull(coverage.indexOf(gid)) ?: continue)
+            val at = r.at(glyph)
+            val places = at.u16s(at.count()).map { offset ->
+                val value = r.at(glyph + offset)
+                if (value.u16() == 2) null else value.s16()
+            }
+            if (places.isNotEmpty() && null !in places) out[gid] = places.filterNotNull().sorted().toIntArray()
+        }
+        return out
     }
 
     public companion object {
@@ -185,7 +214,7 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
                     s.u16()
                     List(s.count(4)) { shared.coverage(markSetsOff + s.offset32()) }
                 }
-                Gdef(if (classOff == 0) null else shared.classDef(0, classOff), shared.classDef(0, markAttachOff), markSets)
+                Gdef(if (classOff == 0) null else shared.classDef(0, classOff), shared.classDef(0, markAttachOff), markSets, table)
             }.getOrElse { NONE }
         }
     }

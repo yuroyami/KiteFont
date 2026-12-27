@@ -48,8 +48,9 @@ class DocsTest {
     fun theNumbersOfTheMeasurePageAreRight() {
         val line = serif.shape("office", size = 16.0)
         assertEquals(41.696, line.width, 1e-9)
-        assertEquals(1, indexAt(line, 16.0), "the second glyph, ffi, starts at character 1")
-        assertNull(indexAt(line, 48.0))
+        assertEquals(2, line.indexAt(16.0), "the second f of the glyph ffi")
+        assertNull(line.indexAt(48.0))
+        assertEquals(line.width, line.caretX(6))
     }
 
     @Test

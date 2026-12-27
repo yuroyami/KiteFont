@@ -48,12 +48,6 @@ fun wrap(shaper: KiteShaper, text: String, size: Double, width: Double): List<Sh
 }
 // [end:wrap]
 
-// [start:tap]
-/** The index of the character at [x] pixels from the left end, or null. */
-fun indexAt(line: ShapedLine, x: Double): Int? =
-    line.glyphs.find { x >= it.x && x < it.x + it.advance }?.textStart
-// [end:tap]
-
 // [start:glyphs]
 /** The glyphs that [texts] use. */
 fun usedGlyphs(shaper: KiteShaper, texts: List<String>): Set<Int> =

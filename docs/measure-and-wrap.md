@@ -55,14 +55,17 @@ val lines = wrap(shaper, text, size = 16.0, width = 300.0)
 
 ## Find the character under a tap
 
-```kotlin
-/** The index of the character at [x] pixels from the left end, or null. */
-fun indexAt(line: ShapedLine, x: Double): Int? =
-    line.glyphs.find { x >= it.x && x < it.x + it.advance }?.textStart
-```
+`indexAt` gives the index of the character at a place, counted from the left end of the line. It is null outside the line:
 
 ```kotlin
-val index = indexAt(line, tapX)
+val index = line.indexAt(tapX)
 ```
 
-The glyphs are in order from left to right in every script, so this also works for Arabic. A tap on a ligature, such as *ffi*, gives its first letter.
+`caretX` goes the other way. It gives the place of a text cursor before a character:
+
+```kotlin
+val x = line.caretX(index)
+val end = line.caretX(line.text.length)
+```
+
+Both know that Arabic runs from right to left, that *ffi* can be one glyph for three letters, and that a letter and its marks are one character for the reader.

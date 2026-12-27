@@ -98,8 +98,12 @@ public class KiteShaper(fonts: List<KiteFont>) {
         val order = Bidi.reorderVisually(IntArray(logical.size) { logical[it].level })
         val out = ArrayList<ShapedGlyph>(logical.size)
         val pen = Pen(size)
+        // The room of the glyphs of each cluster, by the first character of the cluster.
+        val left = HashMap<Int, Double>()
+        val right = HashMap<Int, Double>()
         for (k in order) {
             val g = logical[k]
+            val before = pen.at(0, 0)
             if (!g.invisible) {
                 val start = index(g.textStart)
                 val end = index(g.textEnd)
@@ -109,11 +113,18 @@ public class KiteShaper(fonts: List<KiteFont>) {
                 )
             }
             pen.move(g.font, g.advance)
+            if (g.cluster !in left) left[g.cluster] = before
+            right[g.cluster] = pen.at(0, 0)
+        }
+        val cells = told.map { g ->
+            val x = left.getValue(g.cluster)
+            val splits = fonts[g.font].gdef.ligatureCarets(g.gid)?.let { c -> DoubleArray(c.size) { x + pen.scaled(g.font, c[it].toLong()) } }
+            LineCarets.Cell(index(g.textStart), index(g.textEnd), x, right.getValue(g.cluster), g.level % 2 == 1, splits)
         }
         // The fonts of the line decide its height, and the first one always counts, so that a line does not shrink without it.
         val used = logical.mapTo(mutableSetOf(0)) { it.font }.map { fonts[it] }
         fun height(of: (KiteFont) -> Double) = used.maxOf { of(it) * size / it.unitsPerEm }
-        return ShapedLine(text, out, pen.at(0, 0), height { it.ascent }, height { it.descent }, paragraph.level == 1, size)
+        return ShapedLine(text, out, pen.at(0, 0), height { it.ascent }, height { it.descent }, paragraph.level == 1, size, cells)
     }
 
     /**
@@ -172,6 +183,8 @@ public class KiteShaper(fonts: List<KiteFont>) {
     /** A glyph in logical order while the line is shaped, in units of the font of index [font]. */
     private class Placed(
         val font: Int, val gid: Int, val dx: Int, val dy: Int, val advance: Int, var textStart: Int, var textEnd: Int, val level: Int, val invisible: Boolean,
+        /** The first character of the cluster. */
+        val cluster: Int,
     )
 
     /**
@@ -217,7 +230,7 @@ public class KiteShaper(fonts: List<KiteFont>) {
             val hidden = invisible(g)
             val to = if (hidden) null else end.remove(g.cluster)
             val from = if (to != null && g.cluster == clusters[0]) 0 else g.cluster
-            out += Placed(fontIndex, g.gid, at.xOffset[k], at.yOffset[k], at.advance[k], start + from, start + (to ?: from), level, hidden)
+            out += Placed(fontIndex, g.gid, at.xOffset[k], at.yOffset[k], at.advance[k], start + from, start + (to ?: from), level, hidden, start + g.cluster)
         }
     }
 
@@ -304,19 +317,6 @@ public class KiteShaper(fonts: List<KiteFont>) {
             while (i < out.size && out[i] == null) out[i++] = first
             return out
         }
-
-        fun codePoints(s: String): IntArray {
-            val out = IntArray(s.length)
-            var n = 0
-            var i = 0
-            while (i < s.length) {
-                val c = s[i]
-                if (c.isHighSurrogate() && i + 1 < s.length && s[i + 1].isLowSurrogate()) {
-                    out[n++] = 0x10000 + ((c.code - 0xD800) shl 10) + (s[i + 1].code - 0xDC00); i += 2
-                } else { out[n++] = c.code; i++ }
-            }
-            return out.copyOf(n)
-        }
     }
 }
 
@@ -347,9 +347,32 @@ public class ShapedLine internal constructor(
     /** The direction of the paragraph. */
     public val rightToLeft: Boolean,
     private val size: Double,
+    cells: List<LineCarets.Cell>,
 ) {
+    private val carets by lazy { LineCarets(text, width, rightToLeft, cells) }
+
     /** The text of the glyphs in display order. It differs from [text] where the line was reordered or a cluster split. */
     public val visualText: String get() = glyphs.joinToString("") { it.text }
+
+    /**
+     * The index in [text] of the character at [x], which counts from the left end of the line, or null outside the line.
+     *
+     * It is where the character starts, a letter with its marks or an emoji of several parts. A ligature is split at the
+     * places that the font lists, or else into equal parts.
+     */
+    public fun indexAt(x: Double): Int? = carets.indexAt(x)
+
+    /**
+     * The place of a caret before the character [index] of [text], counted from the left end of the line. In text that runs from
+     * right to left, that is the right side of the character. The length of the text gives the end of the line: its
+     * right end, or its left end for a paragraph from right to left. An index inside a character gives the start of it.
+     *
+     * @throws IndexOutOfBoundsException when [index] is not in 0..text.length.
+     */
+    public fun caretX(index: Int): Double {
+        if (index !in 0..text.length) throw IndexOutOfBoundsException("index $index of a text of ${text.length}")
+        return if (index < text.length) carets.caretX(index) else if (rightToLeft) 0.0 else width
+    }
 
     /**
      * The outlines of all glyphs as one path for a canvas or an SVG picture, where y grows downward. The line starts at

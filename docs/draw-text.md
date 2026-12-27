@@ -33,7 +33,7 @@ pixelY = baseline - glyph.y - y
         val line = shaper.shape(text, size.toDouble())
         val path = Path()
         for (glyph in line.glyphs) {
-            val outline = shaper.font.outline(glyph.gid, size.toDouble()) ?: continue
+            val outline = glyph.font.outline(glyph.gid, size.toDouble()) ?: continue
             fun x(v: Double) = (glyph.x + v).toFloat()
             fun y(v: Double) = (line.ascent - glyph.y - v).toFloat()
             for (s in outline.segments) when (s) {
@@ -71,7 +71,7 @@ pixelY = baseline - glyph.y - y
         val line = shaper.shape(text, size)
         val path = StringBuilder()
         for (glyph in line.glyphs) {
-            val outline = shaper.font.outline(glyph.gid, size) ?: continue
+            val outline = glyph.font.outline(glyph.gid, size) ?: continue
             fun point(x: Double, y: Double) =
                 "${glyph.x + x} ${line.ascent - glyph.y - y} "
             for (s in outline.segments) when (s) {

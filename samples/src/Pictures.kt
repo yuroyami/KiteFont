@@ -34,7 +34,7 @@ private class Placed(shaper: KiteShaper, text: String, val x: Double, baseline: 
                 pairs.joinTo(this, " ") { (px, py) -> "${n(px)} ${n(py)}" }
                 pairs.lastOrNull()?.let { points += it }
             }
-            for (s in shaper.font.outline(glyph.gid, size)?.segments.orEmpty()) when (s) {
+            for (s in glyph.font.outline(glyph.gid, size)?.segments.orEmpty()) when (s) {
                 is Segment.MoveTo -> add('M', s.x, s.y)
                 is Segment.LineTo -> add('L', s.x, s.y)
                 is Segment.QuadTo -> add('Q', s.x1, s.y1, s.x2, s.y2)

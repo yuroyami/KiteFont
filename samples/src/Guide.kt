@@ -1,7 +1,6 @@
 package io.github.yuroyami.kitefont.samples
 
 import io.github.yuroyami.kitecanvas.vector.KitePath.Segment
-import io.github.yuroyami.kitefont.KiteFont
 import io.github.yuroyami.kitefont.KiteShaper
 import io.github.yuroyami.kitefont.ShapedLine
 
@@ -11,7 +10,7 @@ fun svgOf(shaper: KiteShaper, text: String, size: Double): String {
     val line = shaper.shape(text, size)
     val path = StringBuilder()
     for (glyph in line.glyphs) {
-        val outline = shaper.font.outline(glyph.gid, size) ?: continue
+        val outline = glyph.font.outline(glyph.gid, size) ?: continue
         fun point(x: Double, y: Double) =
             "${glyph.x + x} ${line.ascent - glyph.y - y} "
         for (s in outline.segments) when (s) {
@@ -61,40 +60,6 @@ fun wrap(shaper: KiteShaper, text: String, size: Double, width: Double): List<Sh
 fun indexAt(line: ShapedLine, x: Double): Int? =
     line.glyphs.find { x >= it.x && x < it.x + it.advance }?.textStart
 // [end:tap]
-
-// [start:fallback]
-/** A part of a line in one font. [x] is its left end. */
-class Run(val font: KiteFont, val line: ShapedLine, val x: Double)
-
-/** Each word of [text] takes the font with the fewest missing glyphs. */
-fun shapeWithFallback(text: String, size: Double, shapers: List<KiteShaper>): List<Run> {
-    val direction = shapers.first().shape(text, size).rightToLeft
-    val words = text.split(' ')
-
-    // Neighbors in the same font become one part.
-    val parts = ArrayList<Pair<KiteShaper, String>>()
-    for ((i, word) in words.withIndex()) {
-        val shaper = shapers.minBy { missing(it, word) }
-        val piece = if (i < words.lastIndex) "$word " else word
-        val last = parts.lastOrNull()
-        if (last != null && last.first === shaper) {
-            parts[parts.lastIndex] = shaper to last.second + piece
-        } else {
-            parts += shaper to piece
-        }
-    }
-
-    var x = 0.0
-    val fromLeft = if (direction) parts.asReversed() else parts
-    return fromLeft.map { (shaper, part) ->
-        val line = shaper.shape(part, size) { rightToLeft = direction }
-        Run(shaper.font, line, x).also { x += line.width }
-    }
-}
-
-fun missing(shaper: KiteShaper, word: String): Int =
-    shaper.shape(word, 1.0).glyphs.count { it.gid == 0 }
-// [end:fallback]
 
 // [start:glyphs]
 /** The glyphs that [texts] use. */

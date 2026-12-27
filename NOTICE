@@ -6,7 +6,7 @@ KiteFont includes data and follows algorithms from the following sources.
 Unicode Character Database 17
   Copyright 1991-2025 Unicode, Inc. Unicode License v3, whose text follows.
   Used in Bidi.kt, BidiMirroring.kt, GeneralCategory.kt, UnicodeScript.kt, ArabicJoining.kt,
-  CombiningClass.kt and Normalizer.kt.
+  CombiningClass.kt, Normalizer.kt, GraphemeBreaks.kt and LineBreaks.kt.
 
   UNICODE LICENSE V3
 

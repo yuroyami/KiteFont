@@ -317,7 +317,9 @@ public abstract interface annotation class io/github/yuroyami/kitefont/KiteFontE
 
 public final class io/github/yuroyami/kitefont/KiteShaper {
 	public fun <init> (Lio/github/yuroyami/kitefont/KiteFont;)V
+	public fun <init> (Ljava/util/List;)V
 	public final fun getFont ()Lio/github/yuroyami/kitefont/KiteFont;
+	public final fun getFonts ()Ljava/util/List;
 	public final fun shape (Ljava/lang/String;DLkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitefont/ShapedLine;
 	public static synthetic fun shape$default (Lio/github/yuroyami/kitefont/KiteShaper;Ljava/lang/String;DLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitefont/ShapedLine;
 }
@@ -413,6 +415,7 @@ public final class io/github/yuroyami/kitefont/ShapeOptions {
 
 public final class io/github/yuroyami/kitefont/ShapedGlyph {
 	public final fun getAdvance ()D
+	public final fun getFont ()Lio/github/yuroyami/kitefont/KiteFont;
 	public final fun getGid ()I
 	public final fun getRightToLeft ()Z
 	public final fun getText ()Ljava/lang/String;

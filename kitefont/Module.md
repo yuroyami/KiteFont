@@ -7,7 +7,7 @@ val font = KiteFont.parse(fontBytes)
 val line = KiteShaper(font).shape("office", size = 16.0)
 
 for (glyph in line.glyphs) {
-    val outline = font.outline(glyph.gid, 16.0)
+    val outline = glyph.font.outline(glyph.gid, 16.0)
     // draw the outline at glyph.x, glyph.y
 }
 ```
@@ -17,7 +17,7 @@ All numbers of a line are in the unit of the text size. `y` grows upward from th
 Start with these types:
 
 - `KiteFont` is one font: its size numbers, glyphs and outlines.
-- `KiteShaper` turns a string into a `ShapedLine`.
+- `KiteShaper` turns a string into a `ShapedLine`, with one font or several.
 - `Bidi` orders text that mixes directions.
 - `KiteFont.subset` writes a smaller font for a file that embeds it.
 

@@ -1,10 +1,10 @@
 package io.github.yuroyami.kitefont
 
 /**
- * Shapes text in one font: it turns a string into glyphs with their places.
+ * Shapes text: it turns a string into glyphs with their places.
  *
  * [shape] resolves the bidi levels of the text by UAX #9 and splits it into runs of one script and
- * one direction. Each run goes through the font's GSUB with the shaper of its script, Arabic
+ * one direction. Each run goes through the GSUB of its font with the shaper of its script, Arabic
  * joining forms included. GPOS then places the marks and kerns the glyphs. The glyphs come back
  * from the left, each at its place on the line, with the text it stands for.
  *
@@ -13,12 +13,31 @@ package io.github.yuroyami.kitefont
  * val line = shaper.shape("سلام", size = 16.0)       // four glyphs, joined, drawn right to left
  * ```
  *
+ * With several fonts, each character takes the first font that has it, and [ShapedGlyph.font] names the font of a
+ * glyph:
+ *
+ * ```kotlin
+ * val shaper = KiteShaper(listOf(latin, arabic, devanagari))
+ * ```
+ *
+ * A letter stays in one font with its marks and joiners, and a space goes with the text before it. A character that no
+ * font has becomes the missing glyph of the first one.
+ *
  * Threads can share one shaper.
  */
-public class KiteShaper(
-    /** The font that gives the glyphs. */
-    public val font: KiteFont,
-) {
+public class KiteShaper(fonts: List<KiteFont>) {
+    public constructor(font: KiteFont) : this(listOf(font))
+
+    /** The fonts that give the glyphs, the preferred one first. */
+    public val fonts: List<KiteFont> = fonts.toList()
+
+    init {
+        require(fonts.isNotEmpty()) { "a shaper needs a font" }
+    }
+
+    /** The first of the [fonts]. */
+    public val font: KiteFont get() = fonts[0]
+
     /**
      * [text] as one line of glyphs at the font size [size]. All numbers of the result are in the
      * unit of [size]. A line break or a tab is drawn as a space.
@@ -28,26 +47,40 @@ public class KiteShaper(
      * ```
      */
     public fun shape(text: String, size: Double, options: ShapeOptions.() -> Unit = {}): ShapedLine {
-        val asked = ShapeOptions().apply(options)
-        // One rounding for each number, so that 2071 units at size 100 are 207.1.
-        val em = font.unitsPerEm
-        fun scaled(units: Double) = units * size / em
-        fun scaled(units: Long) = units * size / em
+        val paragraph = Paragraph(text, ShapeOptions().apply(options))
+        return line(paragraph, 0, paragraph.cps.size, size)
+    }
+
+    /** What a text needs to know before its lines are shaped. */
+    private inner class Paragraph(val text: String, options: ShapeOptions) {
         val cps = codePoints(text)
+        /** The index in [text] of each character, and the length of the text. */
         val starts = IntArray(cps.size + 1)
-        for (i in cps.indices) starts[i + 1] = starts[i] + if (cps[i] >= 0x10000) 2 else 1
-        val paraLevel = when (asked.rightToLeft) { true -> 1; false -> 0; null -> Bidi.baseLevel(cps) }
-        val levels = if (cps.isEmpty()) IntArray(0) else Bidi.lineLevels(cps, Bidi.resolveLevels(cps, paraLevel), paraLevel)
+        val level = when (options.rightToLeft) { true -> 1; false -> 0; null -> Bidi.baseLevel(cps) }
+        val levels = if (cps.isEmpty()) IntArray(0) else Bidi.resolveLevels(cps, level)
+        val scripts = scripts(cps)
+        /** The index in [fonts] of the font of each character. */
+        val fontOf = if (fonts.size == 1) IntArray(cps.size) else fontsOf(cps)
+        val language = options.language?.let { OpenTypeLanguage.tagOf(it) }
+        val ligatures = options.ligatures
+
+        init {
+            for (i in cps.indices) starts[i + 1] = starts[i] + if (cps[i] >= 0x10000) 2 else 1
+        }
+    }
+
+    /** The characters [from] until [to] of [paragraph] as one line. */
+    private fun line(paragraph: Paragraph, from: Int, to: Int, size: Double): ShapedLine {
+        val cps = paragraph.cps.copyOfRange(from, to)
+        val levels = if (cps.isEmpty()) IntArray(0) else Bidi.lineLevels(cps, paragraph.levels.copyOfRange(from, to), paragraph.level)
         for (i in cps.indices) if (cps[i] == '\t'.code || cps[i] == '\n'.code || cps[i] == '\r'.code) cps[i] = ' '.code
 
         val logical = ArrayList<Placed>(cps.size)
-        val scripts = scripts(cps)
-        val language = asked.language?.let { OpenTypeLanguage.tagOf(it) }
         var i = 0
         while (i < cps.size) {
             var end = i + 1
-            while (end < cps.size && levels[end] == levels[i] && scripts[end] == scripts[i]) end++
-            shapeRun(cps.copyOfRange(i, end), i, levels[i], language, asked.ligatures, logical)
+            while (end < cps.size && levels[end] == levels[i] && paragraph.scripts[from + end] == paragraph.scripts[from + i]) end++
+            shapeRun(cps.copyOfRange(i, end), i, levels[i], paragraph, from + i, logical)
             i = end
         }
         // The text of a character that draws nothing goes with the glyph before it, or at the start of the line with the one after it.
@@ -57,39 +90,120 @@ public class KiteShaper(
             g.textEnd = if (k + 1 < told.size) told[k + 1].textStart else cps.size
         }
 
+        val text = paragraph.text.substring(paragraph.starts[from], paragraph.starts[to])
+        fun index(character: Int) = paragraph.starts[from + character] - paragraph.starts[from]
         val order = Bidi.reorderVisually(IntArray(logical.size) { logical[it].level })
         val out = ArrayList<ShapedGlyph>(logical.size)
-        // Font units, so that rounding does not add up along the line.
-        var pen = 0L
+        val pen = Pen(size)
         for (k in order) {
             val g = logical[k]
             if (!g.invisible) {
-                val from = starts[g.textStart]
-                val to = starts[g.textEnd]
-                out += ShapedGlyph(g.gid, scaled(pen + g.dx), scaled(g.dy.toLong()), scaled(g.advance.toLong()), from, to, text.substring(from, to), g.level % 2 == 1)
+                val start = index(g.textStart)
+                val end = index(g.textEnd)
+                out += ShapedGlyph(
+                    g.gid, pen.at(g.font, g.dx), pen.scaled(g.font, g.dy.toLong()), pen.scaled(g.font, g.advance.toLong()),
+                    start, end, text.substring(start, end), g.level % 2 == 1, fonts[g.font],
+                )
             }
-            pen += g.advance
+            pen.move(g.font, g.advance)
         }
-        return ShapedLine(text, out, scaled(pen), scaled(font.ascent), scaled(font.descent), paraLevel == 1)
+        // The fonts of the line decide its height, and the first one always counts, so that a line does not shrink without it.
+        val used = logical.mapTo(mutableSetOf(0)) { it.font }.map { fonts[it] }
+        fun height(of: (KiteFont) -> Double) = used.maxOf { of(it) * size / it.unitsPerEm }
+        return ShapedLine(text, out, pen.at(0, 0), height { it.ascent }, height { it.descent }, paragraph.level == 1)
     }
 
-    /** A glyph in logical order while the line is shaped, in font units. */
+    /**
+     * The place on the line where the next glyph starts. It counts in font units, so that rounding does not add up along
+     * the line, and apart for the fonts of each size of em. One rounding for each number, so that 2071 units at size 100 are 207.1.
+     */
+    private inner class Pen(private val size: Double) {
+        private val ems = fonts.map { it.unitsPerEm }.distinct()
+        private val units = LongArray(ems.size)
+
+        fun move(font: Int, advance: Int) { units[ems.indexOf(fonts[font].unitsPerEm)] += advance.toLong() }
+
+        /** The place [dx] units of [font] after the pen. */
+        fun at(font: Int, dx: Int): Double {
+            val own = ems.indexOf(fonts[font].unitsPerEm)
+            var x = scaled(font, units[own] + dx)
+            for (k in ems.indices) if (k != own) x += units[k] * size / ems[k]
+            return x
+        }
+
+        fun scaled(font: Int, units: Long): Double = units * size / fonts[font].unitsPerEm
+    }
+
+    /** The font of each character of [cps], an index in [fonts]. */
+    private fun fontsOf(cps: IntArray): IntArray {
+        val out = IntArray(cps.size)
+        val starts = GraphemeBreaks.starts(cps)
+        var start = 0
+        while (start < cps.size) {
+            var end = start + 1
+            while (!starts[end]) end++
+            val cluster = cps.copyOfRange(start, end)
+            val before = if (start == 0) 0 else out[start - 1]
+            val follows = cluster.all { Spaces.isSpace(it) || TextShaper.isDefaultIgnorable(it) || it == '\t'.code || LineBreaks.isNewline(it) }
+            val font = if (follows && hasAll(fonts[before], cluster)) before else {
+                fonts.indices.firstOrNull { hasAll(fonts[it], cluster) } ?: fonts.indices.firstOrNull { fonts[it].glyphId(cluster[0]) != 0 } ?: 0
+            }
+            out.fill(font, start, end)
+            start = end
+        }
+        return out
+    }
+
+    /** Whether [font] can draw [cluster], a letter with its marks. A letter can be split into parts or joined from them, as the shapers do. */
+    private fun hasAll(font: KiteFont, cluster: IntArray): Boolean {
+        val hasGlyph: (Int) -> Boolean = { font.glyphId(it) != 0 }
+        fun draws(cp: Int) = hasGlyph(cp) || TextShaper.isDefaultIgnorable(cp) ||
+            // The shapers draw a space that the font lacks, and a tab or a line break, with its space.
+            (Spaces.isSpace(cp) || cp == '\t'.code || LineBreaks.isNewline(cp)) && hasGlyph(' '.code)
+        if (cluster.all(::draws)) return true
+        val split = TextShaper.composeHangul(cluster, hasGlyph) ?: TextShaper.decomposeSaraAm(cluster)
+        val codes = split?.codePoints ?: cluster
+        return Normalizer.normalize(codes, IntArray(codes.size) { it }, hasGlyph).codePoints.all(::draws)
+    }
+
+    /** A glyph in logical order while the line is shaped, in units of the font of index [font]. */
     private class Placed(
-        val gid: Int, val dx: Int, val dy: Int, val advance: Int, var textStart: Int, var textEnd: Int, val level: Int, val invisible: Boolean,
+        val font: Int, val gid: Int, val dx: Int, val dy: Int, val advance: Int, var textStart: Int, var textEnd: Int, val level: Int, val invisible: Boolean,
     )
 
-    /** Shapes [run], characters of one script and one direction that start at [start] of the line, into [out]. */
-    private fun shapeRun(run: IntArray, start: Int, level: Int, language: String?, ligatures: Boolean, out: MutableList<Placed>) {
+    /**
+     * Shapes [run], characters of one script and one direction, into [out]. They start at [start] of the line and at [at]
+     * of [paragraph].
+     */
+    private fun shapeRun(run: IntArray, start: Int, level: Int, paragraph: Paragraph, at: Int, out: MutableList<Placed>) {
+        // Letters join by the letters around them, whatever the font of those.
+        val forms = if (ArabicJoining.hasArabic(run)) ArabicJoining.forms(run) else null
+        var i = 0
+        while (i < run.size) {
+            val font = paragraph.fontOf[at + i]
+            var end = i + 1
+            while (end < run.size && paragraph.fontOf[at + end] == font) end++
+            if (i == 0 && end == run.size) shapeRun(run, run, start, level, font, forms, paragraph, out)
+            else shapeRun(run.copyOfRange(i, end), run, start + i, level, font, forms?.copyOfRange(i, end), paragraph, out)
+            i = end
+        }
+    }
+
+    /** Shapes [run], the part of [whole] that the font of index [fontIndex] draws. */
+    private fun shapeRun(
+        run: IntArray, whole: IntArray, start: Int, level: Int, fontIndex: Int, forms: Array<ArabicJoining.Form?>?, paragraph: Paragraph, out: MutableList<Placed>,
+    ) {
+        val font = fonts[fontIndex]
+        val language = paragraph.language
         val gsub = font.gsub ?: OpenTypeGsub.EMPTY
         val gpos = font.gpos
-        val script = TextShaper.script(run, gsub)
-        val forms = if (ArabicJoining.hasArabic(run)) ArabicJoining.forms(run) else null
+        val script = TextShaper.script(whole, gsub)
         val rtl = level % 2 == 1
         val glyphs: List<GsubGlyph> = TextShaper.shape(
-            font, gsub, script, run, IntArray(run.size) { font.gidFor(run[it]) }, forms, ligatures, BooleanArray(run.size) { rtl },
+            font, gsub, script, run, IntArray(run.size) { font.gidFor(run[it]) }, forms, paragraph.ligatures, BooleanArray(run.size) { rtl },
             language, markFeature = gpos?.hasFeature("mark", script, language) == true,
         )
-        val at = place(glyphs, gsub, gpos, script, language, rtl)
+        val at = place(font, glyphs, gsub, gpos, script, language, rtl)
 
         // Each cluster runs to the start of the next one that has a visible glyph, and its first glyph stands for its text.
         val visible = glyphs.filterNot(::invisible)
@@ -100,14 +214,14 @@ public class KiteShaper(
             val hidden = invisible(g)
             val to = if (hidden) null else end.remove(g.cluster)
             val from = if (to != null && g.cluster == clusters[0]) 0 else g.cluster
-            out += Placed(g.gid, at.xOffset[k], at.yOffset[k], at.advance[k], start + from, start + (to ?: from), level, hidden)
+            out += Placed(fontIndex, g.gid, at.xOffset[k], at.yOffset[k], at.advance[k], start + from, start + (to ?: from), level, hidden)
         }
     }
 
     private fun invisible(g: GsubGlyph): Boolean = g.shaperData and TextShaper.INVISIBLE != 0
 
     /** The places of [glyphs]: their advances, kerned, with the marks on their letters. */
-    private fun place(glyphs: List<GsubGlyph>, gsub: OpenTypeGsub, gpos: OpenTypeGpos?, script: String, language: String?, rtl: Boolean): OpenTypeGpos.Placement {
+    private fun place(font: KiteFont, glyphs: List<GsubGlyph>, gsub: OpenTypeGsub, gpos: OpenTypeGpos?, script: String, language: String?, rtl: Boolean): OpenTypeGpos.Placement {
         val n = glyphs.size
         val at = OpenTypeGpos.Placement(IntArray(n), IntArray(n), IntArray(n) { k ->
             val g = glyphs[k]
@@ -132,18 +246,18 @@ public class KiteShaper(
         if (marks == TextShaper.MarkAdvance.CLEARED_BEFORE) clearMarks()
         val kern = font.kernTable?.takeIf { !syllabic && !universal && script != "thai" && script != "lao " && gpos?.kerns(script, language) != true }
         gpos?.position(glyphs, at, script, language, rtl) {
-            if (kern != null) kern(glyphs, at, kern, rtl)
+            if (kern != null) kern(font, glyphs, at, kern, rtl)
             finishAdvances()
         }
         if (gpos == null) {
-            if (kern != null) kern(glyphs, at, kern, rtl)
+            if (kern != null) kern(font, glyphs, at, kern, rtl)
             finishAdvances()
         }
         return at
     }
 
     /** The pairs of the `kern` table, which are pairs of neighbours on the line, marks and hidden characters aside. */
-    private fun kern(glyphs: List<GsubGlyph>, at: OpenTypeGpos.Placement, table: KernTable, rtl: Boolean) {
+    private fun kern(font: KiteFont, glyphs: List<GsubGlyph>, at: OpenTypeGpos.Placement, table: KernTable, rtl: Boolean) {
         var before = -1
         for (step in glyphs.indices) {
             val k = if (rtl) glyphs.size - 1 - step else step
@@ -217,7 +331,8 @@ public class ShapeOptions internal constructor() {
 
 /**
  * One line of shaped text: its glyphs from the left, its [width], and the [ascent] above and the
- * [descent] below the baseline, all in the unit of the font size.
+ * [descent] below the baseline, all in the unit of the font size. With several fonts, the height is the largest of the
+ * first font and of those that the line uses.
  */
 public class ShapedLine internal constructor(
     public val text: String,
@@ -251,4 +366,6 @@ public class ShapedGlyph internal constructor(
     public val text: String,
     /** True in text that runs from right to left. */
     public val rightToLeft: Boolean,
+    /** The font that [gid] belongs to, one of [KiteShaper.fonts]. */
+    public val font: KiteFont,
 )

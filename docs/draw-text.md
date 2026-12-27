@@ -5,22 +5,9 @@ A line of text stands on its *baseline*. Each glyph has a place on the line, `x`
 ![The letters A and g with the ascent, the baseline and the descent of the line](images/metrics-light.svg#only-light)
 ![The letters A and g with the ascent, the baseline and the descent of the line](images/metrics-dark.svg#only-dark)
 
-## Up is positive
+## The outline of a line
 
-Every number of a line is in pixels when `size` is in pixels.
-
-In a font, `y` grows upward from the baseline. On most canvases, `y` grows downward, so subtract it:
-
-```text
-pixelX = left     + glyph.x + x
-pixelY = baseline - glyph.y - y
-```
-
-`x` and `y` are a point of the outline. To put the top of the line at 0, use `line.ascent` as the baseline.
-
-## The code
-
-`KiteFont.outline` gives a `KitePath`, a list of lines and curves from the [KiteCanvas](https://github.com/yuroyami/KiteCanvas) library. It comes with KiteFont.
+`line.outline()` gives the whole line as one `KitePath`, a list of lines and curves from the [KiteCanvas](https://github.com/yuroyami/KiteCanvas) library. It comes with KiteFont. The top left corner of the line is at 0, 0 and `y` grows downward, as on most canvases:
 
 === "Compose"
 
@@ -30,23 +17,15 @@ pixelY = baseline - glyph.y - y
 
     /** [text] as one path. The top of the line is at 0. */
     fun textPath(shaper: KiteShaper, text: String, size: Float): Path {
-        val line = shaper.shape(text, size.toDouble())
         val path = Path()
-        for (glyph in line.glyphs) {
-            val outline = glyph.font.outline(glyph.gid, size.toDouble()) ?: continue
-            fun x(v: Double) = (glyph.x + v).toFloat()
-            fun y(v: Double) = (line.ascent - glyph.y - v).toFloat()
-            for (s in outline.segments) when (s) {
-                is Segment.MoveTo -> path.moveTo(x(s.x), y(s.y))
-                is Segment.LineTo -> path.lineTo(x(s.x), y(s.y))
-                is Segment.QuadTo ->
-                    path.quadraticTo(x(s.x1), y(s.y1), x(s.x2), y(s.y2))
-                is Segment.CurveTo ->
-                    path.cubicTo(
-                        x(s.x1), y(s.y1), x(s.x2), y(s.y2), x(s.x3), y(s.y3),
-                    )
-                Segment.Close -> path.close()
-            }
+        fun f(v: Double) = v.toFloat()
+        for (s in shaper.shape(text, size.toDouble()).outline().segments) when (s) {
+            is Segment.MoveTo -> path.moveTo(f(s.x), f(s.y))
+            is Segment.LineTo -> path.lineTo(f(s.x), f(s.y))
+            is Segment.QuadTo -> path.quadraticTo(f(s.x1), f(s.y1), f(s.x2), f(s.y2))
+            is Segment.CurveTo ->
+                path.cubicTo(f(s.x1), f(s.y1), f(s.x2), f(s.y2), f(s.x3), f(s.y3))
+            Segment.Close -> path.close()
         }
         return path
     }
@@ -70,20 +49,13 @@ pixelY = baseline - glyph.y - y
     fun svgOf(shaper: KiteShaper, text: String, size: Double): String {
         val line = shaper.shape(text, size)
         val path = StringBuilder()
-        for (glyph in line.glyphs) {
-            val outline = glyph.font.outline(glyph.gid, size) ?: continue
-            fun point(x: Double, y: Double) =
-                "${glyph.x + x} ${line.ascent - glyph.y - y} "
-            for (s in outline.segments) when (s) {
-                is Segment.MoveTo -> path.append("M" + point(s.x, s.y))
-                is Segment.LineTo -> path.append("L" + point(s.x, s.y))
-                is Segment.QuadTo ->
-                    path.append("Q" + point(s.x1, s.y1) + point(s.x2, s.y2))
-                is Segment.CurveTo ->
-                    path.append("C" + point(s.x1, s.y1) + point(s.x2, s.y2))
-                        .append(point(s.x3, s.y3))
-                Segment.Close -> path.append("Z")
-            }
+        for (s in line.outline().segments) when (s) {
+            is Segment.MoveTo -> path.append("M${s.x} ${s.y} ")
+            is Segment.LineTo -> path.append("L${s.x} ${s.y} ")
+            is Segment.QuadTo -> path.append("Q${s.x1} ${s.y1} ${s.x2} ${s.y2} ")
+            is Segment.CurveTo ->
+                path.append("C${s.x1} ${s.y1} ${s.x2} ${s.y2} ${s.x3} ${s.y3} ")
+            Segment.Close -> path.append("Z")
         }
         val height = line.ascent + line.descent
         return """
@@ -96,4 +68,25 @@ pixelY = baseline - glyph.y - y
 
 For another canvas, keep the code and change the five path calls.
 
-Fill the path with the nonzero rule, the default of Compose and SVG. A space has no lines to draw: its outline is null.
+To draw the line at another place, give its left end and its baseline: `line.outline(x = 20.0, baseline = 100.0)`.
+
+Fill the path with the nonzero rule, the default of Compose and SVG.
+
+## One glyph at a time
+
+An app that draws a lot of text can keep the path of each glyph and use it again. `KiteFont.outline` gives the outline of one glyph:
+
+```kotlin
+val outline = glyph.font.outline(glyph.gid, size)
+```
+
+A space has no lines to draw: its outline is null.
+
+In this outline, `y` grows upward from the baseline. The `y` of a glyph does too. On a canvas where `y` grows downward, subtract them:
+
+```text
+pixelX = left     + glyph.x + x
+pixelY = baseline - glyph.y - y
+```
+
+`x` and `y` are a point of the outline. To put the top of the line at 0, use `line.ascent` as the baseline.

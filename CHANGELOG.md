@@ -2,6 +2,7 @@
 
 ## 0.2.0
 
+- `ShapedLine.outline` gives the whole line as one path, ready for a canvas or an SVG picture.
 - `KiteShaper` takes a list of fonts. Each character takes the first font that has it, and `ShapedGlyph.font` names the font of a glyph.
 - `KiteFont` tells its `familyName`, `styleName`, `weight`, `isItalic`, `lineGap`, `capHeight`, `xHeight`, `underlinePosition` and `underlineThickness`.
 - The parts of the font engine that a document engine needs, such as a PDF reader, are public behind `@OptIn(KiteFontEngineApi::class)`. They can change in any minor release.

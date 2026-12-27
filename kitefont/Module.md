@@ -6,13 +6,10 @@ Reads fonts, shapes text and gives the outline of every glyph, in plain Kotlin.
 val font = KiteFont.parse(fontBytes)
 val line = KiteShaper(font).shape("office", size = 16.0)
 
-for (glyph in line.glyphs) {
-    val outline = glyph.font.outline(glyph.gid, 16.0)
-    // draw the outline at glyph.x, glyph.y
-}
+val path = line.outline() // one path, with the top left corner of the line at 0, 0
 ```
 
-All numbers of a line are in the unit of the text size. `y` grows upward from the baseline.
+All numbers of a line are in the unit of the text size. The `y` of a glyph grows upward from the baseline, and the outline of a line is for a canvas, where `y` grows downward.
 
 Start with these types:
 

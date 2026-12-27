@@ -32,7 +32,7 @@ fun main() {
 }
 ```
 
-`size` is the text size in pixels, and every number of the line is in pixels too. `font.outline(glyph.gid, size)` gives the lines and curves to [draw](docs/draw-text.md).
+`size` is the text size in pixels, and every number of the line is in pixels too. `line.outline()` gives the lines and curves to [draw](docs/draw-text.md).
 
 ## Install
 

@@ -1,5 +1,8 @@
 package io.github.yuroyami.kitefont
 
+import io.github.yuroyami.kitecanvas.vector.KiteMatrix
+import io.github.yuroyami.kitecanvas.vector.KitePath
+
 /**
  * Shapes text: it turns a string into glyphs with their places.
  *
@@ -110,7 +113,7 @@ public class KiteShaper(fonts: List<KiteFont>) {
         // The fonts of the line decide its height, and the first one always counts, so that a line does not shrink without it.
         val used = logical.mapTo(mutableSetOf(0)) { it.font }.map { fonts[it] }
         fun height(of: (KiteFont) -> Double) = used.maxOf { of(it) * size / it.unitsPerEm }
-        return ShapedLine(text, out, pen.at(0, 0), height { it.ascent }, height { it.descent }, paragraph.level == 1)
+        return ShapedLine(text, out, pen.at(0, 0), height { it.ascent }, height { it.descent }, paragraph.level == 1, size)
     }
 
     /**
@@ -343,9 +346,27 @@ public class ShapedLine internal constructor(
     public val descent: Double,
     /** The direction of the paragraph. */
     public val rightToLeft: Boolean,
+    private val size: Double,
 ) {
     /** The text of the glyphs in display order. It differs from [text] where the line was reordered or a cluster split. */
     public val visualText: String get() = glyphs.joinToString("") { it.text }
+
+    /**
+     * The outlines of all glyphs as one path for a canvas or an SVG picture, where y grows downward. The line starts at
+     * [x], and its baseline is at [baseline]. By default, the top left corner of the line is at 0, 0.
+     *
+     * Fill it with the nonzero rule. The path is empty when no glyph has an outline.
+     *
+     * ```kotlin
+     * val path = shaper.shape("office", size = 32.0).outline()
+     * ```
+     */
+    public fun outline(x: Double = 0.0, baseline: Double = ascent): KitePath = KitePath(
+        glyphs.flatMap { glyph ->
+            val scale = size / glyph.font.unitsPerEm
+            glyph.font.outline(glyph.gid)?.mappedBy(KiteMatrix(scale, 0.0, 0.0, -scale, x + glyph.x, baseline - glyph.y))?.segments.orEmpty()
+        },
+    )
 }
 
 /**

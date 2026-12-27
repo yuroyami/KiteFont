@@ -15,33 +15,34 @@ package io.github.yuroyami.kitefont
  */
 public object Bidi {
 
-    // The bidi classes, the values of the Bidi_Class property.
-    internal const val L: Int = 0
-    internal const val R: Int = 1
-    internal const val AL: Int = 2
-    internal const val EN: Int = 3
-    internal const val ES: Int = 4
-    internal const val ET: Int = 5
-    internal const val AN: Int = 6
-    internal const val CS: Int = 7
-    internal const val B: Int = 8
-    internal const val S: Int = 9
-    internal const val WS: Int = 10
-    internal const val ON: Int = 11
-    internal const val NSM: Int = 12
-    internal const val BN: Int = 13
-    internal const val LRE: Int = 14
-    internal const val LRO: Int = 15
-    internal const val RLE: Int = 16
-    internal const val RLO: Int = 17
-    internal const val PDF: Int = 18
-    internal const val LRI: Int = 19
-    internal const val RLI: Int = 20
-    internal const val FSI: Int = 21
-    internal const val PDI: Int = 22
+    // The values of the Bidi_Class property, by their short names. classify gives them.
+    @KiteFontEngineApi public const val L: Int = 0
+    @KiteFontEngineApi public const val R: Int = 1
+    @KiteFontEngineApi public const val AL: Int = 2
+    @KiteFontEngineApi public const val EN: Int = 3
+    @KiteFontEngineApi public const val ES: Int = 4
+    @KiteFontEngineApi public const val ET: Int = 5
+    @KiteFontEngineApi public const val AN: Int = 6
+    @KiteFontEngineApi public const val CS: Int = 7
+    @KiteFontEngineApi public const val B: Int = 8
+    @KiteFontEngineApi public const val S: Int = 9
+    @KiteFontEngineApi public const val WS: Int = 10
+    @KiteFontEngineApi public const val ON: Int = 11
+    @KiteFontEngineApi public const val NSM: Int = 12
+    @KiteFontEngineApi public const val BN: Int = 13
+    @KiteFontEngineApi public const val LRE: Int = 14
+    @KiteFontEngineApi public const val LRO: Int = 15
+    @KiteFontEngineApi public const val RLE: Int = 16
+    @KiteFontEngineApi public const val RLO: Int = 17
+    @KiteFontEngineApi public const val PDF: Int = 18
+    @KiteFontEngineApi public const val LRI: Int = 19
+    @KiteFontEngineApi public const val RLI: Int = 20
+    @KiteFontEngineApi public const val FSI: Int = 21
+    @KiteFontEngineApi public const val PDI: Int = 22
 
     /** The Bidi_Class of [cp], from DerivedBidiClass.txt of Unicode 17 with its defaults for unassigned code points. */
-    internal fun classify(cp: Int): Int {
+    @KiteFontEngineApi
+    public fun classify(cp: Int): Int {
         val t = classes
         var lo = 0
         var hi = t.size / 3 - 1

@@ -5,16 +5,17 @@ package io.github.yuroyami.kitefont
  * features HarfBuzz applies by default for that script, stage by stage. A stage applies all
  * of its lookups, in LookupList order, before the next stage starts.
  */
-internal object TextShaper {
+@KiteFontEngineApi
+public object TextShaper {
 
     /** The joining forms of Arabic, which reach only the letters that take them. */
-    val POSITIONAL: Set<String> = setOf("isol", "fina", "fin2", "fin3", "medi", "med2", "init")
+    internal val POSITIONAL: Set<String> = setOf("isol", "fina", "fin2", "fin3", "medi", "med2", "init")
 
     /**
      * The OpenType script of the first character in [cps] that belongs to one. A script with
      * two tags, such as Devanagari, takes the tag [gsub] has; text of no script is `DFLT`.
      */
-    fun script(cps: IntArray, gsub: OpenTypeGsub): String {
+    public fun script(cps: IntArray, gsub: OpenTypeGsub): String {
         for (cp in cps) {
             val tags = scriptTags(cp) ?: continue
             return tags.firstOrNull { gsub.hasScript(it) } ?: tags.first()
@@ -23,14 +24,14 @@ internal object TextShaper {
     }
 
     /** True for a script that runs from right to left. */
-    fun isRightToLeft(script: String): Boolean = script in RTL
+    internal fun isRightToLeft(script: String): Boolean = script in RTL
 
     /**
      * The GSUB stages of [script], after HarfBuzz's plan: the Arabic shaper puts each joining
      * form in a stage of its own, and every other script applies its features in one stage.
      * Without [optionalLigatures], as CSS asks of letter-spaced text, `liga` and `clig` stay off.
      */
-    fun stages(script: String, optionalLigatures: Boolean): List<List<String>> {
+    internal fun stages(script: String, optionalLigatures: Boolean): List<List<String>> {
         val ligatures = if (optionalLigatures) listOf("liga", "clig") else emptyList()
         if (script == "arab" || script == "syrc") return listOf(
             listOf("rvrn"), listOf("rtla") + MIRRORED + FRACTION, listOf("ccmp", "locl"),
@@ -43,10 +44,10 @@ internal object TextShaper {
     }
 
     /** The features of the leading, vowel and trailing jamo, each of which reaches only the glyphs that list it. */
-    val JAMO: List<String> = listOf("ljmo", "vjmo", "tjmo")
+    internal val JAMO: List<String> = listOf("ljmo", "vjmo", "tjmo")
 
     /** The feature of a conjoining jamo that stays apart: `ljmo`, `vjmo` or `tjmo`, or null for any other character. */
-    fun jamoFeature(cp: Int): String? = when (cp) {
+    internal fun jamoFeature(cp: Int): String? = when (cp) {
         in 0x1100..0x115F, in 0xA960..0xA97C -> "ljmo"
         in 0x1160..0x11A7, in 0xD7B0..0xD7C6 -> "vjmo"
         in 0x11A8..0x11FF, in 0xD7CB..0xD7FB -> "tjmo"
@@ -60,7 +61,7 @@ internal object TextShaper {
      * after it makes an LVT one, and so does a trailing consonant after a precomposed LV
      * syllable. The characters that join share the source of the first. Null when nothing joins.
      */
-    fun composeHangul(cps: IntArray, hasGlyph: (Int) -> Boolean): Normalizer.Result? {
+    internal fun composeHangul(cps: IntArray, hasGlyph: (Int) -> Boolean): Normalizer.Result? {
         fun isL(c: Int) = c in L_BASE until L_BASE + L_COUNT
         fun isV(c: Int) = c in V_BASE until V_BASE + V_COUNT
         fun isT(c: Int) = c in T_BASE + 1 until T_BASE + T_COUNT
@@ -98,11 +99,11 @@ internal object TextShaper {
     private const val S_COUNT = L_COUNT * V_COUNT * T_COUNT
 
     /** The mirrored forms, each of which reaches only the glyphs that list it. */
-    val MIRRORED: List<String> = listOf("ltrm", "rtlm")
+    internal val MIRRORED: List<String> = listOf("ltrm", "rtlm")
 
     /** The features of a fraction, which reach only the digits beside a fraction slash. */
-    val FRACTION: List<String> = listOf("frac", "numr", "dnom")
-    val FRACTION_SET: Set<String> = FRACTION.toSet()
+    internal val FRACTION: List<String> = listOf("frac", "numr", "dnom")
+    internal val FRACTION_SET: Set<String> = FRACTION.toSet()
 
     /**
      * Shapes the characters [codePoints] of one run in [script], whose glyphs before shaping are
@@ -120,7 +121,7 @@ internal object TextShaper {
      * [language] is an OpenType language system tag. Without a [markFeature] of the font, Hebrew letters
      * with points take their presentation forms.
      */
-    fun shape(
+    public fun shape(
         face: KiteFont, gsub: OpenTypeGsub, script: String, codePoints: IntArray, gids: IntArray,
         forms: Array<ArabicJoining.Form?>?, optionalLigatures: Boolean, rtl: BooleanArray? = null,
         language: String? = null, markFeature: Boolean = true,
@@ -230,13 +231,32 @@ internal object TextShaper {
         return glyphs
     }
 
+    /** When the marks of a run lose their advance. A mark is a glyph of the class [Gdef.MARK]. */
+    public enum class MarkAdvance {
+        /** The marks keep their advances. */
+        KEPT,
+
+        /** The advances are 0 before [OpenTypeGpos.position] runs. */
+        CLEARED_BEFORE,
+
+        /** The advances are 0 in the last step of [OpenTypeGpos.position], its `beforeFinish`. */
+        CLEARED_AFTER,
+    }
+
+    /** What the shaper of [script] does with the advances of marks, as HarfBuzz does. [script] and [gsub] are those that [shape] takes. */
+    public fun markAdvance(script: String, gsub: OpenTypeGsub): MarkAdvance = when {
+        MyanmarShaper.handles(script, gsub) || UseShaper.handles(script, gsub) -> MarkAdvance.CLEARED_BEFORE
+        IndicShaper.handles(script, gsub) || KhmerShaper.handles(script) || script == "hang" -> MarkAdvance.KEPT
+        else -> MarkAdvance.CLEARED_AFTER
+    }
+
     /**
      * HarfBuzz's preprocessing of Thai and Lao: sara am decomposes into nikhahit and
      * sara aa, and the nikhahit moves back over the above-base marks before it, as Uniscribe
      * orders them. The characters that move share the source of the first of them. Null when
      * the run has no sara am.
      */
-    fun decomposeSaraAm(cps: IntArray): Normalizer.Result? {
+    internal fun decomposeSaraAm(cps: IntArray): Normalizer.Result? {
         if (cps.none { it == 0x0E33 || it == 0x0EB3 }) return null
         val codes = ArrayList<Int>(cps.size + 2)
         val srcs = ArrayList<Int>(cps.size + 2)
@@ -270,8 +290,11 @@ internal object TextShaper {
     /** The ligating features of Arabic, for which HarfBuzz lets a ZWJ break a ligature as a ZWNJ does. */
     private val ARABIC_MANUAL_ZWJ = setOf("rlig", "rclt", "calt")
 
-    /** Marks a glyph that draws nothing and takes no advance, as a hidden default ignorable. */
-    const val INVISIBLE: Int = 1 shl 30
+    /**
+     * The bit of [GsubGlyph.shaperData] of a glyph that draws nothing and takes no advance, such as a zero width joiner.
+     * [shape] sets it.
+     */
+    public const val INVISIBLE: Int = 1 shl 30
 
     /**
      * A default ignorable that no lookup substituted, such as a ZWJ, becomes the space glyph
@@ -288,13 +311,13 @@ internal object TextShaper {
     }
 
     /** The variation selectors, U+FE00 to U+FE0F and U+E0100 to U+E01EF, and the Mongolian ones. */
-    fun isVariationSelector(cp: Int): Boolean = cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x180B..0x180D || cp == 0x180F
+    internal fun isVariationSelector(cp: Int): Boolean = cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF || cp in 0x180B..0x180D || cp == 0x180F
 
     /**
      * True for a character HarfBuzz treats as default ignorable, which draws nothing. HarfBuzz
      * leaves out the Hangul fillers, which fonts draw as spacing glyphs.
      */
-    fun isDefaultIgnorable(cp: Int): Boolean =
+    internal fun isDefaultIgnorable(cp: Int): Boolean =
         cp == 0x00AD || cp == 0x034F || cp == 0x061C || cp in 0x17B4..0x17B5 || cp in 0x180B..0x180F ||
             cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x206F ||
             cp in 0xFE00..0xFE0F || cp == 0xFEFF || cp in 0xFFF0..0xFFF8 ||
@@ -305,7 +328,7 @@ internal object TextShaper {
      * Mongolian free variation selectors and the tag characters stay visible to GSUB, as
      * HarfBuzz keeps them.
      */
-    fun ignorable(cp: Int): GsubGlyph.Ignorable? = when {
+    internal fun ignorable(cp: Int): GsubGlyph.Ignorable? = when {
         cp == 0x200C -> GsubGlyph.Ignorable.ZWNJ
         cp == 0x200D -> GsubGlyph.Ignorable.ZWJ
         cp == 0x034F || cp in 0x180B..0x180D || cp == 0x180F || cp in 0xE0020..0xE007F -> null
@@ -318,7 +341,7 @@ internal object TextShaper {
      * True for a non-spacing mark that is not default ignorable, the glyph class HarfBuzz gives
      * a mark when the font has no GDEF classes.
      */
-    fun isMark(cp: Int): Boolean = GeneralCategory.of(cp) == CharCategory.NON_SPACING_MARK && !isDefaultIgnorable(cp)
+    public fun isMark(cp: Int): Boolean = GeneralCategory.of(cp) == CharCategory.NON_SPACING_MARK && !isDefaultIgnorable(cp)
 
     /**
      * How a lookup passes over character [j] of [cps]. It passes over a CGJ that kept no two marks
@@ -399,7 +422,7 @@ internal object TextShaper {
     )
 
     /** The tags that name the script of [tag], [tag] first: `dev2` also stands as `deva`. */
-    fun sameScript(tag: String): List<String> = listOf(tag) + NEW_TAGS.values.firstOrNull { tag in it }.orEmpty().filter { it != tag }
+    internal fun sameScript(tag: String): List<String> = listOf(tag) + NEW_TAGS.values.firstOrNull { tag in it }.orEmpty().filter { it != tag }
 
     /** The scripts whose tag is not their ISO 15924 code in lower case. */
     private val OLD_TAGS = mapOf("Hira" to "kana", "Laoo" to "lao ", "Nkoo" to "nko ", "Vaii" to "vai ", "Yiii" to "yi  ")

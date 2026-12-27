@@ -10,7 +10,8 @@ package io.github.yuroyami.kitefont
  * checksum makes strict rasterisers reject the font even when the glyph data is
  * fine, so this is deliberately by-the-spec.
  */
-internal object SfntWriter {
+@KiteFontEngineApi
+public object SfntWriter {
 
     private const val SFNT_TRUETYPE = 0x00010000L
 
@@ -23,7 +24,7 @@ internal object SfntWriter {
      * in tag-sorted order (as the directory requires). The "head" table's
      * `checkSumAdjustment` is zeroed before checksumming and patched at the end.
      */
-    fun assemble(tables: Map<String, ByteArray>): ByteArray {
+    public fun assemble(tables: Map<String, ByteArray>): ByteArray {
         val tags = tables.keys.sorted()
         val n = tags.size
 

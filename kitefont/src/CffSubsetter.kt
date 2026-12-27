@@ -10,15 +10,17 @@ package io.github.yuroyami.kitefont
  * written from its outline as a plain charstring, since the CID-keyed result
  * has no glyph names to find the components by.
  */
-internal object CffSubsetter {
+@KiteFontEngineApi
+public object CffSubsetter {
 
-    class Subset(val cff: ByteArray, val oldToNew: Map<Int, Int>)
+    /** The new program, and the new id of each glyph that it keeps. */
+    public class Subset internal constructor(public val cff: ByteArray, public val oldToNew: Map<Int, Int>)
 
     /**
      * Subset [cff] to [usedGids] plus `.notdef`. The result draws at the size of the original: it
      * records the units per em in its `FontMatrix` when they are not 1000 (Adobe Technical Note 5176, Table 9).
      */
-    fun subset(cff: CffFont, usedGids: Set<Int>): Subset {
+    public fun subset(cff: CffFont, usedGids: Set<Int>): Subset {
         val numGlyphsOrig = cff.numGlyphs
 
         // Closure = used glyphs + .notdef, renumbered densely in ascending order.

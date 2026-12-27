@@ -11,8 +11,10 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
  * It reads simple and CID-keyed programs, all charsets, subroutines and font matrices. The
  * outlines come from [CharstringInterpreter], which skips hints.
  */
-internal class CffFont private constructor(
-    val name: String,
+@KiteFontEngineApi
+public class CffFont private constructor(
+    /** The PostScript name of the program. */
+    public val name: String,
     /** Per-glyph charstring bytes: index = glyph ID. */
     internal val charStrings: List<ByteArray>,
     /** Global subroutines, indexable with the Type 2 subr-bias adjustment. */
@@ -21,37 +23,52 @@ internal class CffFont private constructor(
     internal val localSubrsPerFd: List<List<ByteArray>>,
     /** FDSelect[gid] = font-dict index. Empty for non-CID fonts (always index 0). */
     internal val fdSelect: IntArray,
-    /** The glyph of each glyph name, for the accents of `seac`. Empty for a CID-keyed program, which has no names. */
+    /** The name of each glyph. Empty for a CID-keyed or a CFF2 program, which has no names. */
+    public val glyphNames: List<String?>,
+    /** The glyph of each glyph name. */
     private val nameToGid: Map<String, Int>,
     /** Default char width in design units (from Private DICT, defaultWidthX). */
     internal val defaultWidthX: Double,
     /** Nominal width offset (from Private DICT, nominalWidthX). */
     internal val nominalWidthX: Double,
     /** True when the font uses CFF CIDFont operators (ROS / FDArray / FDSelect). */
-    internal val isCidKeyed: Boolean,
+    public val isCidKeyed: Boolean,
     /** Per-FontDict private data (one entry for a non-CID font). The subsetter re-emits it. */
     internal val fdPrivates: List<FdPrivate>,
     /** True for a CFF2 program (OpenType 1.8), whose charstrings run at the default instance. */
-    internal val isCff2: Boolean = false,
+    public val isCff2: Boolean = false,
     /** For CFF2: the number of regions of each item variation data, which `blend` reads. */
     private val regionCounts: IntArray = IntArray(0),
     /** For CFF2: the `vsindex` of each FontDict's Private DICT, the default for its charstrings. */
     private val fdVsindex: IntArray = IntArray(0),
     /** The font units in an em: those of the OpenType font around the program, or its own. */
-    internal val unitsPerEm: Int = 1000,
+    public val unitsPerEm: Int = 1000,
     /** Per FontDict of a CID-keyed program: the map from its units to [unitsPerEm], or null where they are the same. */
     internal val unitMatrices: List<KiteMatrix?> = emptyList(),
+    /**
+     * The glyph name of each code from 0 to 255 in the encoding of the program itself, null for a code without one. Null
+     * for a CID-keyed or a CFF2 program, for the predefined Expert encoding, and for a damaged one.
+     */
+    public val builtInEncoding: List<String?>? = null,
+    /** The CIDs of a CID-keyed program in rising order, each once, and the first glyph of each. */
+    private val charsetCids: IntArray = IntArray(0),
+    private val charsetGids: IntArray = IntArray(0),
 ) {
 
     /** The bits of a Private DICT the subsetter re-emits (hints are dropped). */
     internal class FdPrivate(val defaultWidthX: Double, val nominalWidthX: Double)
 
-    val numGlyphs: Int get() = charStrings.size
+    public val numGlyphs: Int get() = charStrings.size
+
+    /** The size in bytes of the charstrings and subroutines that this font keeps, for the limit of a font cache. */
+    public val programBytes: Int =
+        // FontDicts can share their subroutines, which are kept once.
+        charStrings.sumOf { it.size } + globalSubrs.sumOf { it.size } + localSubrsPerFd.toSet().sumOf { subrs -> subrs.sumOf { it.size } }
 
     private val outlines = BoundedCache<Int, KitePath>()
 
     /** The outline of [glyphId] in [unitsPerEm] units an em, or null for a glyph that draws nothing or is broken. */
-    fun outline(glyphId: Int): KitePath? {
+    public fun outline(glyphId: Int): KitePath? {
         if (glyphId !in charStrings.indices) return null
         return outlines.getOrMake(glyphId) {
             programOutline(glyphId)?.let { p -> unitMatrices.getOrNull(fdOf(glyphId))?.let { p.mappedBy(it) } ?: p }
@@ -115,22 +132,38 @@ internal class CffFont private constructor(
         )
     }
 
-    /** The outline in the units of the glyph's own FontDict, or null for a glyph that draws nothing or is broken. */
-    private fun programOutline(glyphId: Int): KitePath? {
-        if (charStrings[glyphId].isEmpty()) return null
+    /** The outline before the font matrix, in the units of the glyph's own FontDict, or null for a glyph that draws nothing or is broken. */
+    public fun programOutline(glyphId: Int): KitePath? {
+        if (glyphId !in charStrings.indices || charStrings[glyphId].isEmpty()) return null
         return runCatching { interpreter(glyphId, ::seac).interpret() }.getOrNull()?.takeUnless { it.isEmpty() }
     }
 
     /** The width that the charstring of [glyphId] gives, in the units of its FontDict. CFF2 has none. */
-    internal fun programAdvance(glyphId: Int): Double? {
+    public fun programAdvance(glyphId: Int): Double? {
         if (isCff2 || glyphId !in charStrings.indices || charStrings[glyphId].isEmpty()) return null
         return runCatching { interpreter(glyphId).also { it.interpret() }.advanceWidth }.getOrNull()
     }
 
     /** Glyph id for a PostScript glyph name; -1 if unknown. */
-    fun glyphIdForName(name: String): Int = nameToGid[name] ?: -1
+    public fun glyphIdForName(name: String): Int = nameToGid[name] ?: -1
 
-    companion object {
+    /**
+     * The glyph that draws [cid] in a CIDFont of a PDF file, or -1 when the program has none. A CID-keyed program finds it
+     * in its charset. In any other program, the CID is the glyph id (ISO 32000-1, 9.7.4.2).
+     */
+    public fun glyphIdForCid(cid: Int): Int {
+        if (cid == 0) return 0
+        if (charsetCids.isEmpty()) return if (cid in charStrings.indices) cid else -1
+        var lo = 0
+        var hi = charsetCids.size - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (cid < charsetCids[mid]) hi = mid - 1 else if (cid > charsetCids[mid]) lo = mid + 1 else return charsetGids[mid]
+        }
+        return -1
+    }
+
+    public companion object {
 
         /**
          * Reads a bare CFF program, such as the content of a `CFF ` table.
@@ -138,14 +171,17 @@ internal class CffFont private constructor(
          * @throws FontFormatException when [bytes] are no CFF program.
          */
         @Throws(FontFormatException::class)
-        fun parse(bytes: ByteArray): CffFont = parse(bytes, unitsPerEm = null)
+        public fun parse(bytes: ByteArray): CffFont = parse(bytes, unitsPerEm = null)
 
         /**
          * Parse a CFF program whose units per em default to [unitsPerEm] when its Top DICT
          * has no `FontMatrix`. A bare program has 1000. The `CFF ` table of an OpenType font
          * takes the `head` value, as FreeType does.
+         *
+         * @throws FontFormatException when [bytes] are no CFF program.
          */
-        internal fun parse(bytes: ByteArray, unitsPerEm: Int?): CffFont = try {
+        @Throws(FontFormatException::class)
+        public fun parse(bytes: ByteArray, unitsPerEm: Int?): CffFont = try {
             parseProgram(bytes, unitsPerEm)
         } catch (e: FontFormatException) {
             throw e
@@ -204,7 +240,9 @@ internal class CffFont private constructor(
             val isCidKeyed = topDict.containsKey(0x0C1E) || topDict.containsKey(0x0C22)
             val charsetOffset = (topDict[15]?.firstOrNull() as? Double)?.toInt() ?: 0
             val glyphNames = Array<String?>(numGlyphs) { null }
-            glyphNames[0] = ".notdef"
+            if (!isCidKeyed) glyphNames[0] = ".notdef"
+            var charsetCids = IntArray(0)
+            var charsetGids = IntArray(0)
             if (charsetOffset > 2) {
                 reader.seek(charsetOffset)
                 val format = reader.u8()
@@ -213,7 +251,15 @@ internal class CffFont private constructor(
                     val gid = i + 1
                     if (!isCidKeyed) glyphNames[gid] = stringResolver(sid)
                 }
-            } else {
+                if (isCidKeyed) {
+                    // Glyphs sorted by CID. When two glyphs share a CID, the first one counts, as in FreeType.
+                    val pairs = LongArray(sids.size + 1) { if (it == 0) 0L else (sids[it - 1].toLong() shl 32) or it.toLong() }
+                    pairs.sort()
+                    val first = pairs.indices.filter { it == 0 || pairs[it] ushr 32 != pairs[it - 1] ushr 32 }
+                    charsetCids = IntArray(first.size) { (pairs[first[it]] ushr 32).toInt() }
+                    charsetGids = IntArray(first.size) { pairs[first[it]].toInt() }
+                }
+            } else if (!isCidKeyed) {
                 // Predefined charsets: 0 = ISOAdobe, 1 = Expert, 2 = ExpertSubset, each in its own order.
                 val table = predefinedCharset(charsetOffset)
                 for (gid in 1 until numGlyphs) {
@@ -224,6 +270,10 @@ internal class CffFont private constructor(
             val nameToGid = HashMap<String, Int>(numGlyphs)
             for ((gid, gn) in glyphNames.withIndex()) {
                 if (gn != null) nameToGid[gn] = gid
+            }
+            val encodingOffset = (topDict[16]?.firstOrNull() as? Double)?.toInt() ?: 0
+            val builtInEncoding = if (isCidKeyed) null else {
+                runCatching { readEncoding(reader, encodingOffset, glyphNames, stringResolver) }.getOrNull()
             }
             // ── Private DICT + Local Subrs (per FontDict for CID-keyed) ───
             val priv = parsePrivateAndFdData(reader, topDict, isCidKeyed, numGlyphs)
@@ -248,6 +298,7 @@ internal class CffFont private constructor(
                 globalSubrs = globalSubrs,
                 localSubrsPerFd = priv.localSubrsPerFd,
                 fdSelect = priv.fdSelect,
+                glyphNames = if (isCidKeyed) emptyList() else glyphNames.asList(),
                 nameToGid = nameToGid,
                 defaultWidthX = priv.defaultWidthX,
                 nominalWidthX = priv.nominalWidthX,
@@ -255,7 +306,42 @@ internal class CffFont private constructor(
                 fdPrivates = priv.fdPrivates,
                 unitsPerEm = units,
                 unitMatrices = if (isCidKeyed) fontMatrices.map { unitMatrix(it, units) } else emptyList(),
+                builtInEncoding = builtInEncoding,
+                charsetCids = charsetCids,
+                charsetGids = charsetGids,
             )
+        }
+
+        /**
+         * The Encoding at [offset], operator 16 of the Top DICT (Adobe Technical Note 5176, 12): 0 is
+         * StandardEncoding, and 1, the Expert encoding, gives null. Format 0 lists one code for each glyph, format 1
+         * lists ranges of codes, and the high bit of the format adds more codes, each with the name of its glyph.
+         */
+        private fun readEncoding(reader: TtfReader, offset: Int, glyphNames: Array<String?>, nameOf: (Int) -> String): List<String?>? {
+            if (offset == 0) return Encodings.standardEncoding.asList()
+            if (offset == 1) return null
+            reader.seek(offset)
+            val format = reader.u8()
+            val out = arrayOfNulls<String>(256)
+            when (format and 0x7F) {
+                0 -> for (gid in 1..reader.u8()) out[reader.u8()] = glyphNames.getOrNull(gid)
+                1 -> {
+                    var gid = 1
+                    repeat(reader.u8()) {
+                        val first = reader.u8()
+                        for (code in first..first + reader.u8()) {
+                            if (code < 256) out[code] = glyphNames.getOrNull(gid)
+                            gid++
+                        }
+                    }
+                }
+                else -> return null
+            }
+            if (format and 0x80 != 0) repeat(reader.u8()) {
+                val code = reader.u8()
+                out[code] = nameOf(reader.u16())
+            }
+            return out.asList()
         }
 
         /**
@@ -325,6 +411,7 @@ internal class CffFont private constructor(
                 globalSubrs = globalSubrs,
                 localSubrsPerFd = locals,
                 fdSelect = fdSelect,
+                glyphNames = emptyList(),
                 nameToGid = emptyMap(),
                 defaultWidthX = 0.0,
                 nominalWidthX = 0.0,

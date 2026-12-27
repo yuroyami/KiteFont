@@ -123,10 +123,11 @@ internal class LayoutShared(private val reader: LayoutReader) {
 }
 
 /** The glyph classes, the mark attachment classes and the mark sets of GDEF, which the lookup flags read. */
-internal class Gdef(private val glyphClasses: ClassDef?, private val markAttach: ClassDef, private val markSets: List<Coverage>) {
+@KiteFontEngineApi
+public class Gdef internal constructor(private val glyphClasses: ClassDef?, private val markAttach: ClassDef, private val markSets: List<Coverage>) {
 
     /** The class of [g]. Without a class table, it comes from what the shaper knows about the glyph. */
-    fun classOf(g: GsubGlyph): Int {
+    public fun classOf(g: GsubGlyph): Int {
         // HarfBuzz gives a glyph that a shaper inserted no class until a lookup replaces it.
         if (g.inserted && !g.substituted) return 0
         glyphClasses?.let { return it.classOf(g.gid) }
@@ -138,7 +139,7 @@ internal class Gdef(private val glyphClasses: ClassDef?, private val markAttach:
     }
 
     /** True when a lookup with [flag] and [markSet] passes over [g] (OpenType 1.9, "Lookup Table"). */
-    fun skips(g: GsubGlyph, flag: Int, markSet: Int): Boolean {
+    internal fun skips(g: GsubGlyph, flag: Int, markSet: Int): Boolean {
         if (flag and 0xFF1E == 0) return false
         return when (classOf(g)) {
             BASE -> flag and IGNORE_BASE != 0
@@ -153,22 +154,22 @@ internal class Gdef(private val glyphClasses: ClassDef?, private val markAttach:
         }
     }
 
-    companion object {
-        const val BASE = 1
-        const val LIGATURE = 2
-        const val MARK = 3
+    public companion object {
+        public const val BASE: Int = 1
+        public const val LIGATURE: Int = 2
+        public const val MARK: Int = 3
 
-        const val RIGHT_TO_LEFT = 0x1
-        const val IGNORE_BASE = 0x2
-        const val IGNORE_LIGATURES = 0x4
-        const val IGNORE_MARKS = 0x8
-        const val USE_MARK_FILTERING_SET = 0x10
-        const val MARK_ATTACHMENT_TYPE = 0xFF00
+        internal const val RIGHT_TO_LEFT = 0x1
+        internal const val IGNORE_BASE = 0x2
+        internal const val IGNORE_LIGATURES = 0x4
+        internal const val IGNORE_MARKS = 0x8
+        internal const val USE_MARK_FILTERING_SET = 0x10
+        internal const val MARK_ATTACHMENT_TYPE = 0xFF00
 
         /** For a font with no usable GDEF. */
-        val NONE = Gdef(null, ClassDef.EMPTY, emptyList())
+        public val NONE: Gdef = Gdef(null, ClassDef.EMPTY, emptyList())
 
-        fun from(table: ByteArray?): Gdef {
+        public fun from(table: ByteArray?): Gdef {
             table ?: return NONE
             return runCatching {
                 val r = LayoutReader(table)
@@ -198,12 +199,17 @@ internal class LayoutPlanner(private val scripts: Map<String, Script>, private v
 
     fun hasScript(tag: String): Boolean = tag in scripts
 
+    private fun scriptOf(tag: String): Script? = TextShaper.sameScript(tag).firstNotNullOfOrNull { scripts[it] }
+        ?: scripts["DFLT"] ?: scripts["dflt"] ?: scripts["latn"]
+
+    /** True when the script that a text of [script] takes has a language system of its own for [language]. */
+    fun hasLanguage(script: String, language: String): Boolean = scriptOf(script)?.languages?.containsKey(language) == true
+
     fun hasFeature(test: (String) -> Boolean): Boolean = features.any { test(it.tag) }
 
     /** The features of [script] and [language], the required one first. A script the font lacks falls back as in HarfBuzz. */
     fun featuresOf(script: String, language: String?): List<Feature> {
-        val s = TextShaper.sameScript(script).firstNotNullOfOrNull { scripts[it] }
-            ?: scripts["DFLT"] ?: scripts["dflt"] ?: scripts["latn"] ?: return emptyList()
+        val s = scriptOf(script) ?: return emptyList()
         val system = language?.let { s.languages[it] } ?: s.default ?: return emptyList()
         return listOfNotNull(features.getOrNull(system.required)) + system.features.asList().mapNotNull { features.getOrNull(it) }
     }

@@ -15,13 +15,18 @@ import io.github.yuroyami.kitecanvas.vector.KitePath
  * ```
  */
 public class KiteFont private constructor(
-    internal val tables: TrueTypeFont,
+    /** The tables of the font file. */
+    @property:KiteFontEngineApi public val tables: TrueTypeFont,
     /** The CFF outlines, or null for a font with TrueType outlines. */
-    internal val cff: CffFont?,
-    internal val gsub: OpenTypeGsub?,
-    internal val gpos: OpenTypeGpos?,
-    internal val kernTable: KernTable?,
-    internal val gdef: Gdef,
+    @property:KiteFontEngineApi public val cff: CffFont?,
+    /** The substitutions, or null for a font with none. */
+    @property:KiteFontEngineApi public val gsub: OpenTypeGsub?,
+    /** The `GPOS` table, or null for a font with none. */
+    @property:KiteFontEngineApi public val gpos: OpenTypeGpos?,
+    /** The `kern` table, or null for a font with none. It counts where [gpos] does not kern. */
+    @property:KiteFontEngineApi public val kernTable: KernTable?,
+    /** The glyph classes, which [gsub] and [gpos] read. */
+    @property:KiteFontEngineApi public val gdef: Gdef,
 ) {
     public val unitsPerEm: Int get() = tables.unitsPerEm
 
@@ -91,8 +96,16 @@ public class KiteFont private constructor(
          * @throws FontFormatException when [bytes] are no font, or have no face [faceIndex].
          */
         @Throws(FontFormatException::class)
-        public fun parse(bytes: ByteArray, faceIndex: Int = 0): KiteFont {
-            val tables = TrueTypeFont.parse(bytes, faceIndex)
+        public fun parse(bytes: ByteArray, faceIndex: Int = 0): KiteFont = parse(bytes, faceIndex, allowCutGlyphs = false)
+
+        /**
+         * [parse] that with [allowCutGlyphs] also opens a font whose `glyf` table runs past the end of the file, as
+         * [TrueTypeFont.parse] does. The glyphs that are cut off have no outline.
+         */
+        @KiteFontEngineApi
+        @Throws(FontFormatException::class)
+        public fun parse(bytes: ByteArray, faceIndex: Int, allowCutGlyphs: Boolean): KiteFont {
+            val tables = TrueTypeFont.parse(bytes, faceIndex, allowCutGlyphs)
             // The bounds of the outlines count, the glyphs are read when they are drawn.
             val cff = if (tables.hasTable("glyf")) null else (tables.rawTable("CFF ") ?: tables.rawTable("CFF2"))?.let { CffFont.parse(it, tables.unitsPerEm) }
             val gdef = Gdef.from(tables.optionalTable("GDEF"))

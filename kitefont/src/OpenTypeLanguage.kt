@@ -6,9 +6,10 @@ package io.github.yuroyami.kitefont
  * place marks or forms of their own; null for one it does not know, which then reads with the
  * default language system of its script, as HarfBuzz reads a language that a font lacks.
  */
-internal object OpenTypeLanguage {
+@KiteFontEngineApi
+public object OpenTypeLanguage {
 
-    fun tagOf(bcp47: String): String? {
+    public fun tagOf(bcp47: String): String? {
         val parts = bcp47.trim().replace('_', '-').lowercase().split('-')
         val primary = parts.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return null
         if (primary == "zh") {

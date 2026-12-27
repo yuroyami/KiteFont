@@ -12,10 +12,30 @@ package io.github.yuroyami.kitefont
  * Glyph index 0 is the special `.notdef` glyph. We return it for any
  * unmapped codepoint so callers always get something drawable.
  */
-internal class TtfCMap private constructor(
+@KiteFontEngineApi
+public class TtfCMap private constructor(
     private val subtable: Subtable,
     private val variations: VariationSequences? = null,
+    /** The (3,0) subtable, by the codes of the font itself, or null when the font has none that reads. */
+    private val symbol: Subtable? = null,
+    /** The (1,0) subtable, by the codes of Mac OS Roman, or null when the font has none that reads. */
+    private val macRoman: Subtable? = null,
+    /** True when the font has no Unicode subtable that reads, so that [glyphIdFor] goes through the (3,0) one. */
+    public val isSymbol: Boolean = false,
+    /** True when the font has only the (1,0) subtable, so that [glyphIdFor] goes through the codes of Mac OS Roman. */
+    public val isMacRoman: Boolean = false,
 ) {
+    /** True when the font has no subtable that reads, so that no code has a glyph. */
+    public val isEmpty: Boolean get() = subtable === EmptySubtable
+
+    /**
+     * The glyph of the one-byte [code] of a symbolic font, or 0. The (3,0) subtable gives it, whose codes can
+     * start at 0xF000, or the (1,0) one in a font without a (3,0) one (ISO 32000-1, 9.6.6.4).
+     */
+    public fun glyphIdForSymbol(code: Int): Int = if (code !in 0..0xFF) 0 else (symbol ?: macRoman)?.glyphId(code) ?: 0
+
+    /** The glyph of the Mac OS Roman [code] by the (1,0) subtable, or 0 when it has none. */
+    public fun glyphIdForMacRoman(code: Int): Int = if (code !in 0..0xFF) 0 else macRoman?.glyphId(code) ?: 0
 
     /**
      * The glyph that [codePoint] followed by the variation selector [selector] draws, by the
@@ -23,7 +43,7 @@ internal class TtfCMap private constructor(
      * not list the pair, in which case the base character keeps its ordinary glyph. A
      * pair of the default table draws the ordinary glyph.
      */
-    fun variationGlyphIdFor(codePoint: Int, selector: Int): Int {
+    public fun variationGlyphIdFor(codePoint: Int, selector: Int): Int {
         val v = variations ?: return 0
         return when (val gid = v.lookup(codePoint, selector)) {
             VariationSequences.DEFAULT -> subtable.glyphId(codePoint)
@@ -32,9 +52,10 @@ internal class TtfCMap private constructor(
         }
     }
 
-    fun glyphIdFor(codePoint: Int): Int = subtable.glyphId(codePoint)
+    /** The glyph of the Unicode character [codePoint], or 0. */
+    public fun glyphIdFor(codePoint: Int): Int = subtable.glyphId(codePoint)
 
-    companion object {
+    internal companion object {
         /** A cmap that maps every code point to `.notdef`: for CID-keyed fonts that ship no `cmap`. */
         fun empty(): TtfCMap = TtfCMap(EmptySubtable)
 
@@ -72,32 +93,33 @@ internal class TtfCMap private constructor(
                 }
             }
             val ranked = records.filter { rank(it.platform, it.encoding) < UNUSED }.sortedBy { rank(it.platform, it.encoding) }
-            for (rec in ranked) {
+            fun read(rec: Record): Subtable {
                 val base = table.offset + rec.offset
                 // A malformed offset/subtable throws while parsing; treat that like an
                 // unsupported subtable and fall through to the next candidate rather
                 // than failing the whole cmap.
-                val sub = try {
+                return try {
                     reader.seek(base)
                     val format = reader.u16()
                     parseSubtable(reader, base, format)
                 } catch (_: RuntimeException) {
                     EmptySubtable
                 }
-                if (sub !== EmptySubtable) {
-                    // (3,0) symbol subtables map into the private-use F000..F0FF
-                    // range; wrap so callers can still pass a bare 0x20..0xFF code.
-                    return TtfCMap(
-                        when {
-                            rec.platform == 3 && rec.encoding == 0 -> SymbolSubtable(sub)
-                            rec.platform == 1 -> MacRomanSubtable(sub)
-                            else -> sub
-                        },
-                        variations = variations,
-                    )
-                }
             }
-            return TtfCMap(EmptySubtable)
+            fun firstOf(platform: Int, encoding: Int): Subtable? =
+                records.filter { it.platform == platform && it.encoding == encoding }.firstNotNullOfOrNull { rec -> read(rec).takeIf { it !== EmptySubtable } }
+            // (3,0) symbol subtables map into the private-use F000..F0FF range; wrap so callers can still pass
+            // a bare 0x20..0xFF code. These two also stand beside a Unicode subtable.
+            val symbol = firstOf(3, 0)?.let { SymbolSubtable(it) }
+            val macRoman = firstOf(1, 0)
+            val unicode = ranked.firstNotNullOfOrNull { rec ->
+                if (rank(rec.platform, rec.encoding) >= rank(3, 0)) null else read(rec).takeIf { it !== EmptySubtable }
+            }
+            return TtfCMap(
+                unicode ?: symbol ?: macRoman?.let { MacRomanSubtable(it) } ?: EmptySubtable, variations, symbol, macRoman,
+                isSymbol = unicode == null && symbol != null,
+                isMacRoman = unicode == null && symbol == null && macRoman != null,
+            )
         }
 
         private fun rank(platform: Int, encoding: Int): Int = when (platform to encoding) {

@@ -1,0 +1,192 @@
+package io.github.yuroyami.kitefont
+
+import io.github.yuroyami.kitefont.FontBuilder.BOX
+import io.github.yuroyami.kitefont.FontBuilder.bytes
+import io.github.yuroyami.kitefont.FontBuilder.num
+import io.github.yuroyami.kitefont.FontBuilder.u16
+import io.github.yuroyami.kitefont.FontBuilder.u32
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The parts of the engine behind [KiteFontEngineApi] that the library itself does not use. */
+class EngineApiTest {
+
+    /* ── CFF ── */
+
+    /** The glyphs `.notdef`, `A`, `B` and `alpha`, a string of the font. */
+    private val charset = bytes(0) + u16(34) + u16(35) + u16(391)
+
+    /** [cff] with an Encoding of [encoding], which goes to the end of the program. */
+    private fun encoded(encoding: ByteArray): CffFont {
+        fun build(at: Int) = FontBuilder.cff(
+            List(4) { BOX }, top = bytes(29) + u32(at) + bytes(16), strings = listOf("alpha".encodeToByteArray()), charset = charset,
+        )
+        return CffFont.parse(build(build(0).size) + encoding)
+    }
+
+    @Test
+    fun a_cff_program_tells_its_names_and_its_encoding() {
+        val font = encoded(bytes(0, 3, 0x61, 0x62, 0x63))
+        assertEquals("Test", font.name)
+        assertEquals(listOf<String?>(".notdef", "A", "B", "alpha"), font.glyphNames)
+        assertEquals(3, font.glyphIdForName("alpha"))
+        val encoding = assertNotNull(font.builtInEncoding)
+        assertEquals(listOf("A", "B", "alpha", null), encoding.subList(0x61, 0x65))
+        assertEquals(256, encoding.size)
+    }
+
+    @Test
+    fun an_encoding_can_hold_ranges_and_supplements() {
+        // Two codes from 0x30, then one at 0xFF. The supplement gives 0x40 the name B too.
+        val encoding = assertNotNull(encoded(bytes(0x81, 2, 0x30, 1, 0xFF, 0, 1, 0x40) + u16(35)).builtInEncoding)
+        assertEquals(mapOf(0x30 to "A", 0x31 to "B", 0x40 to "B", 0xFF to "alpha"), encoding.withIndex().filter { it.value != null }.associate { it.index to it.value })
+        // A range past the last code still counts its glyphs.
+        val past = assertNotNull(encoded(bytes(1, 2, 0xFF, 1, 0x20, 0)).builtInEncoding)
+        assertEquals("A" to "alpha", past[0xFF] to past[0x20])
+    }
+
+    @Test
+    fun an_encoding_that_is_damaged_or_predefined() {
+        assertNull(encoded(bytes(0, 200, 1)).builtInEncoding)
+        val standard = CffFont.parse(FontBuilder.cff(List(2) { BOX }))
+        assertEquals("quoteright", assertNotNull(standard.builtInEncoding)[0x27])
+        assertNull(CffFont.parse(FontBuilder.cff(List(2) { BOX }, top = num(1) + bytes(16))).builtInEncoding)
+    }
+
+    @Test
+    fun a_cid_finds_its_glyph_through_the_charset() {
+        fun cid(charset: ByteArray?) = CffFont.parse(FontBuilder.cidCff(List(4) { BOX }, listOf(FontBuilder.NONE), bytes(0, 0, 0, 0, 0), charset))
+        val font = cid(bytes(0) + u16(900) + u16(7) + u16(900))
+        assertTrue(font.isCidKeyed)
+        assertEquals(listOf(0, 1, 2, -1, -1), listOf(0, 900, 7, 1, 65535).map(font::glyphIdForCid), "two glyphs of CID 900: the first")
+        assertEquals(emptyList(), font.glyphNames)
+        assertNull(font.builtInEncoding)
+        val identity = cid(null)
+        assertEquals(listOf(0, 3, -1, -1), listOf(0, 3, 4, -5).map(identity::glyphIdForCid))
+    }
+
+    @Test
+    fun the_program_outline_comes_before_the_font_matrix() {
+        val font = CffFont.parse(FontBuilder.cidCff(List(2) { BOX }, listOf(FontBuilder.HALF), bytes(0, 0, 0)), 1000)
+        assertEquals(500.0, FontBuilder.box(font.programOutline(1)).let { it.maxX - it.minX })
+        assertEquals(250.0, FontBuilder.box(font.outline(1)).let { it.maxX - it.minX }, 1e-6)
+        assertNull(font.programOutline(9))
+        assertEquals(2 * BOX.size, font.programBytes)
+    }
+
+    /* ── cmap ── */
+
+    private fun font(cmap: ByteArray) = TrueTypeFont.parse(
+        FontBuilder.glyfFont(listOf(FontBuilder.NONE) + List(4) { FontBuilder.square(0, 500) }, List(5) { 500 to 0 }, cmap),
+    )
+
+    private fun format0(vararg codes: Pair<Int, Int>): ByteArray =
+        u16(0) + u16(262) + u16(0) + ByteArray(256).also { for ((code, gid) in codes) it[code] = gid.toByte() }
+
+    /** Format 6 with one code. */
+    private fun format6(code: Int, gid: Int): ByteArray = u16(6) + u16(12) + u16(0) + u16(code) + u16(1) + u16(gid)
+
+    private fun cmap(vararg subtables: Triple<Int, Int, ByteArray>): ByteArray {
+        var at = 4 + 8 * subtables.size
+        var out = u16(0) + u16(subtables.size)
+        for ((platform, encoding, body) in subtables) { out += u16(platform) + u16(encoding) + u32(at); at += body.size }
+        for ((_, _, body) in subtables) out += body
+        return out
+    }
+
+    private fun TtfCMap.kind() = listOf(isSymbol, isMacRoman, isEmpty)
+
+    @Test
+    fun each_subtable_of_a_cmap_answers_for_its_own_codes() {
+        val all = font(cmap(Triple(1, 0, format0(0x8E to 1)), Triple(3, 0, format6(0xF041, 2)), Triple(3, 1, format6(0x41, 3)))).cmap
+        assertEquals(listOf(false, false, false), all.kind())
+        assertEquals(listOf(3, 2, 1), listOf(all.glyphIdFor(0x41), all.glyphIdForSymbol(0x41), all.glyphIdForMacRoman(0x8E)))
+        assertEquals(listOf(0, 0, 0), listOf(all.glyphIdForSymbol(0x8E), all.glyphIdForMacRoman(0x41), all.glyphIdForSymbol(0x141)))
+    }
+
+    @Test
+    fun a_cmap_tells_which_subtable_it_uses() {
+        val symbol = font(cmap(Triple(1, 0, format0(0x41 to 1)), Triple(3, 0, format6(0xF041, 2)))).cmap
+        assertEquals(listOf(true, false, false), symbol.kind())
+        assertEquals(2, symbol.glyphIdFor(0x41))
+        val mac = font(cmap(Triple(1, 0, format0(0x8E to 1)))).cmap
+        assertEquals(listOf(false, true, false), mac.kind())
+        assertEquals(1, mac.glyphIdForSymbol(0x8E), "the (1,0) subtable stands in")
+        assertEquals(1, mac.glyphIdFor(0xE9))
+        val none = font(cmap(Triple(3, 3, format6(0x41, 1)))).cmap
+        assertEquals(listOf(false, false, true), none.kind())
+        assertEquals(0, none.glyphIdForSymbol(0x41))
+    }
+
+    /* ── glyf past the end ── */
+
+    @Test
+    fun a_glyf_table_outside_the_file_leaves_a_font_without_outlines() {
+        val square = FontBuilder.square(0, 500)
+        val file = FontBuilder.glyfFont(listOf(FontBuilder.NONE, square), List(2) { 500 to 0 })
+        // The offset of the first table, glyf.
+        for (offset in listOf(0x7FFFFFF0, -4, -0x80000000L.toInt())) {
+            val bad = file.copyOf().also { u32(offset).copyInto(it, 12 + 8) }
+            val font = KiteFont.parse(bad, 0, allowCutGlyphs = true)
+            assertNull(font.outline(1), "$offset")
+            assertEquals(500, font.advance(1))
+            font.subset(setOf(1))
+        }
+    }
+
+    /* ── GSUB and GPOS ── */
+
+    /**
+     * A GSUB table of one script, `latn`. Its default language system has no features, and `ROM ` has `locl`, which adds 4 to
+     * the ids of the glyphs 1 and 2.
+     */
+    private val locl = u16(1) + u16(0) + u16(10) + u16(42) + u16(56) +
+        // At 10: the script, its two language systems.
+        u16(1) + "latn".encodeToByteArray() + u16(8) + u16(10) + u16(1) + "ROM ".encodeToByteArray() + u16(16) +
+        u16(0) + u16(0xFFFF) + u16(0) + u16(0) + u16(0xFFFF) + u16(1) + u16(0) +
+        // At 42 is the feature list, at 56 the lookup list.
+        u16(1) + "locl".encodeToByteArray() + u16(8) + u16(0) + u16(1) + u16(0) +
+        u16(1) + u16(4) + u16(1) + u16(0) + u16(1) + u16(8) + u16(1) + u16(6) + u16(4) + u16(1) + u16(2) + u16(1) + u16(2)
+
+    @Test
+    fun the_local_form_needs_rules_for_the_language() {
+        val gsub = assertNotNull(OpenTypeGsub.from(locl))
+        assertEquals(5, gsub.localForm(1, "latn", "ROM "))
+        assertNull(gsub.localForm(3, "latn", "ROM "), "a glyph with no form of its own")
+        assertNull(gsub.localForm(1, "latn", "TRK "), "a language with no rules")
+    }
+
+    @Test
+    fun the_marks_of_each_script_lose_their_advance_at_their_time() {
+        val gsub = OpenTypeGsub.EMPTY
+        val expected = mapOf(
+            "latn" to TextShaper.MarkAdvance.CLEARED_AFTER, "arab" to TextShaper.MarkAdvance.CLEARED_AFTER,
+            "khmr" to TextShaper.MarkAdvance.KEPT, "hang" to TextShaper.MarkAdvance.KEPT,
+        )
+        for ((script, rule) in expected) assertEquals(rule, TextShaper.markAdvance(script, gsub), script)
+    }
+
+    @Test
+    fun a_ligature_of_the_caller_counts_its_letters() {
+        val ligature = GsubGlyph(1, 0).also { it.setLigature(4, 3) }
+        val mark = GsubGlyph(2, 1, isMark = true).also { it.setLigatureComponent(4, 2) }
+        assertEquals(3 to 0, ligature.components to ligature.component)
+        assertEquals(2, mark.component)
+        assertFalse(mark.ligated)
+    }
+
+    @Test
+    fun an_extracted_table_reads_as_it_was_written() {
+        val tables = mapOf("abcd" to bytes(1, 2, 3), "head" to FontBuilder.head(1000, longLoca = false))
+        val reader = TtfReader(SfntWriter.assemble(tables))
+        reader.seek(12)
+        assertEquals("abcd", reader.tag())
+        reader.skip(4)
+        assertContentEquals(bytes(1, 2, 3), reader.slice(reader.s32(), reader.s32()))
+    }
+}

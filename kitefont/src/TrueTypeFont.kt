@@ -10,50 +10,53 @@ import kotlin.math.absoluteValue
  *
  * It keeps the bytes of the file and reads a glyph when it is drawn.
  */
-internal class TrueTypeFont private constructor(
+@KiteFontEngineApi
+public class TrueTypeFont private constructor(
     private val reader: TtfReader,
     private val tables: Map<String, Table>,
-    val head: Head,
-    val maxp: Maxp,
-    val hhea: Hhea,
-    val hmtx: Hmtx,
-    val cmap: TtfCMap,
+    public val head: Head,
+    public val maxp: Maxp,
+    public val hhea: Hhea,
+    public val hmtx: Hmtx,
+    public val cmap: TtfCMap,
     private val locaOffsets: IntArray,
+    /** True when the glyphs that are not in the file count as empty, see [parse]. */
+    private val allowCutGlyphs: Boolean,
 ) {
 
     /** The font units in an em, 1000 when the font gives a value outside 16 to 16384. */
     // Coerce to the spec's valid range (16..16384); a bad value would make
     // fontSize/unitsPerEm blow up to Infinity and render glyphs invisibly.
-    val unitsPerEm: Int get() = head.unitsPerEm.takeIf { it in 16..16384 } ?: 1000
-    val numGlyphs: Int get() = maxp.numGlyphs
+    public val unitsPerEm: Int get() = head.unitsPerEm.takeIf { it in 16..16384 } ?: 1000
+    public val numGlyphs: Int get() = maxp.numGlyphs
 
     /** The paths of the glyphs that were drawn. The points they come from are not kept. */
     private val paths = BoundedCache<Int, KitePath>()
 
     /** The bytes of the font program that this face keeps. */
-    internal val programBytes: Int get() = reader.size
+    public val programBytes: Int get() = reader.size
 
     /** Convert a unicode codepoint to a glyph index, or 0 (.notdef) if unmapped. */
-    fun glyphIdForCodePoint(codePoint: Int): Int = inFont(cmap.glyphIdFor(codePoint))
+    public fun glyphIdForCodePoint(codePoint: Int): Int = inFont(cmap.glyphIdFor(codePoint))
 
     /** The glyph of [codePoint] followed by the variation selector [selector], or 0 when the font has none. */
-    fun glyphIdForVariation(codePoint: Int, selector: Int): Int = inFont(cmap.variationGlyphIdFor(codePoint, selector))
+    public fun glyphIdForVariation(codePoint: Int, selector: Int): Int = inFont(cmap.variationGlyphIdFor(codePoint, selector))
 
     /** A damaged cmap can name a glyph the font does not have: that is the missing glyph. */
     private fun inFont(glyphId: Int): Int = if (glyphId in 0 until numGlyphs) glyphId else 0
 
     /** Glyph advance width in font design units. */
-    fun advanceWidth(glyphId: Int): Int = hmtx.advanceWidth(glyphId)
+    public fun advanceWidth(glyphId: Int): Int = hmtx.advanceWidth(glyphId)
 
     /** True when the font has the SFNT table [tag]. */
-    internal fun hasTable(tag: String): Boolean = tag in tables
+    public fun hasTable(tag: String): Boolean = tag in tables
 
     /**
      * Raw bytes of the SFNT table [tag] (e.g. `"name"`, `"OS/2"`, `"glyf"`), or
      * null if the font has no such table. Lets the writer's font-embedding path
      * read tables the renderer itself doesn't parse.
      */
-    fun rawTable(tag: String): ByteArray? =
+    public fun rawTable(tag: String): ByteArray? =
         tables[tag]?.let { reader.slice(it.offset, it.length) }
 
     /** [rawTable] for a table the font can do without: null as well when its entry points outside the file. */
@@ -74,6 +77,10 @@ internal class TrueTypeFont private constructor(
         val end = locaOffsets[glyphId + 1]
         if (end <= start) return EMPTY
         val glyf = tables["glyf"] ?: return EMPTY
+        if (allowCutGlyphs && (glyf.offset < 0 || start < 0 || glyf.offset.toLong() + end > reader.size)) {
+            // The cut can fall in the padding after the last point, and then the glyph still draws.
+            return if (outline(glyphId) == null) EMPTY else reader.slice(glyf.offset + start, reader.size - glyf.offset - start)
+        }
         return reader.slice(glyf.offset + start, end - start)
     }
 
@@ -108,14 +115,14 @@ internal class TrueTypeFont private constructor(
     private fun u16(b: ByteArray, p: Int): Int = ((b[p].toInt() and 0xFF) shl 8) or (b[p + 1].toInt() and 0xFF)
 
     /** The points of [glyphId], or null for a glyph that draws nothing or is broken. */
-    fun outline(glyphId: Int): GlyphOutline? = if (glyphId in 0 until numGlyphs) parseOrEmpty(glyphId) else null
+    public fun outline(glyphId: Int): GlyphOutline? = if (glyphId in 0 until numGlyphs) parseOrEmpty(glyphId) else null
 
     /** Maximum composite-glyph nesting depth before we abort (malformed-font guard). */
     // The depth bound covers the recursion; [GlyphBudget] covers the repetition.
     private val maxCompositeDepth = 8
 
     /** The path of [glyphId], or null for a glyph that draws nothing or is broken. */
-    fun outlinePath(glyphId: Int): KitePath? =
+    public fun outlinePath(glyphId: Int): KitePath? =
         if (glyphId in 0 until numGlyphs) paths.getOrMake(glyphId) { parseOrEmpty(glyphId)?.toKitePath() } else null
 
     /**
@@ -157,6 +164,7 @@ internal class TrueTypeFont private constructor(
         if (end <= start) return null   // empty glyph (space, .notdef in many fonts)
 
         val glyfTable = tables["glyf"] ?: return null
+        if (glyfTable.offset < 0 || start < 0) return null
         // Per-call cursor over the shared bytes: seeking the shared reader made
         // glyph parsing non-reentrant, so two threads decoding outlines on the
         // same font clobbered each other's position (same fix as the cmap
@@ -395,20 +403,29 @@ internal class TrueTypeFont private constructor(
 
     /* ─── Companion: parse(bytes) ─────────────────────────────────────────── */
 
-    companion object {
+    public companion object {
 
         private val EMPTY = ByteArray(0)
 
         /** Parse a font from a raw `.ttf` / `.otf` byte buffer; the first face of a `.ttc` collection. */
         @Throws(FontFormatException::class)
-        fun parse(bytes: ByteArray): TrueTypeFont = parse(bytes, faceIndex = 0)
+        public fun parse(bytes: ByteArray): TrueTypeFont = parse(bytes, faceIndex = 0)
 
         /**
          * Parse face [faceIndex] of [bytes]. A TrueType collection (`ttcf`) holds several
          * faces that share tables, and a single font has only face 0.
          */
         @Throws(FontFormatException::class)
-        fun parse(bytes: ByteArray, faceIndex: Int): TrueTypeFont {
+        public fun parse(bytes: ByteArray, faceIndex: Int): TrueTypeFont = parse(bytes, faceIndex, allowCutGlyphs = false)
+
+        /**
+         * Parse face [faceIndex] of [bytes], also when it is damaged.
+         *
+         * A `glyf` table that runs past the end of the file means no font, unless [allowCutGlyphs] is true: then only
+         * the glyphs that are cut off have no outline, and a subset writes them empty. Some PDF files hold such fonts.
+         */
+        @Throws(FontFormatException::class)
+        public fun parse(bytes: ByteArray, faceIndex: Int, allowCutGlyphs: Boolean): TrueTypeFont {
             val reader = TtfReader(bytes)
             reader.seek(faceStart(reader, faceIndex))
             // ── sfnt header ───────────────────────────────────────────────
@@ -432,7 +449,7 @@ internal class TrueTypeFont private constructor(
             }
 
             // Broken glyphs are skipped one by one, but outlines outside the file mean no font.
-            tables["glyf"]?.let { if (it.offset < 0 || it.length < 0 || it.offset > bytes.size - it.length) throw FontFormatException("the glyf table is not in the file") }
+            if (!allowCutGlyphs) tables["glyf"]?.let { if (it.offset < 0 || it.length < 0 || it.offset > bytes.size - it.length) throw FontFormatException("the glyf table is not in the file") }
 
             // ── required tables ───────────────────────────────────────────
             val head = parseHead(reader, tables.required("head"))
@@ -448,11 +465,11 @@ internal class TrueTypeFont private constructor(
                 ?.let { parseLoca(reader, it, head.indexToLocFormat, maxp.numGlyphs) }
                 ?: IntArray(0)
 
-            return TrueTypeFont(reader, tables, head, maxp, hhea, hmtx, cmap, locaOffsets)
+            return TrueTypeFont(reader, tables, head, maxp, hhea, hmtx, cmap, locaOffsets, allowCutGlyphs)
         }
 
         /** The number of faces in [bytes]: the count of a TrueType collection, else 1. */
-        fun faceCount(bytes: ByteArray): Int {
+        public fun faceCount(bytes: ByteArray): Int {
             if (bytes.size < 12 || !isCollection(bytes)) return 1
             val reader = TtfReader(bytes)
             reader.seek(8)
@@ -464,7 +481,7 @@ internal class TrueTypeFont private constructor(
          * sfnt, for a writer that must embed one font program. A single font comes back as it is.
          */
         @Throws(FontFormatException::class)
-        fun extractFace(bytes: ByteArray, faceIndex: Int): ByteArray {
+        public fun extractFace(bytes: ByteArray, faceIndex: Int): ByteArray {
             if (!isCollection(bytes)) {
                 require(faceIndex == 0) { "a single font has only face 0" }
                 return bytes
@@ -600,33 +617,40 @@ internal class TrueTypeFont private constructor(
 /** SFNT table location in the byte buffer. */
 internal data class Table(val tag: String, val offset: Int, val length: Int)
 
-internal data class Head(
-    val flags: Int,
-    val unitsPerEm: Int,
-    val xMin: Int, val yMin: Int, val xMax: Int, val yMax: Int,
+@KiteFontEngineApi
+public data class Head(
+    public val flags: Int,
+    public val unitsPerEm: Int,
+    public val xMin: Int, public val yMin: Int, public val xMax: Int, public val yMax: Int,
     /** 0 = short loca (uint16 × 2), 1 = long loca (uint32). */
-    val indexToLocFormat: Int,
+    public val indexToLocFormat: Int,
 )
 
-internal data class Maxp(val numGlyphs: Int)
+@KiteFontEngineApi
+public data class Maxp(public val numGlyphs: Int)
 
-internal data class Hhea(val ascent: Int, val descent: Int, val lineGap: Int, val numberOfHMetrics: Int)
+@KiteFontEngineApi
+public data class Hhea(public val ascent: Int, public val descent: Int, public val lineGap: Int, public val numberOfHMetrics: Int)
 
-internal class Hmtx internal constructor(private val widths: IntArray, private val bearings: Array<Int?>) {
-    fun advanceWidth(glyphId: Int): Int =
+@KiteFontEngineApi
+public class Hmtx internal constructor(private val widths: IntArray, private val bearings: Array<Int?>) {
+    public fun advanceWidth(glyphId: Int): Int =
         if (glyphId < 0 || glyphId >= widths.size) 0 else widths[glyphId]
 
     /** The left side bearing of [glyphId], or null when the table does not reach it. */
-    internal fun leftSideBearing(glyphId: Int): Int? = bearings.getOrNull(glyphId)
+    public fun leftSideBearing(glyphId: Int): Int? = bearings.getOrNull(glyphId)
 }
 
 /** A single glyph point in font design units. */
-internal data class GlyphPoint(val x: Double, val y: Double, val onCurve: Boolean)
+@KiteFontEngineApi
+public data class GlyphPoint(public val x: Double, public val y: Double, public val onCurve: Boolean)
 
 /** One contour = sequence of points around a closed loop. */
-internal data class Contour(val points: List<GlyphPoint>)
+@KiteFontEngineApi
+public data class Contour(public val points: List<GlyphPoint>)
 
-internal data class GlyphBbox(val xMin: Int, val yMin: Int, val xMax: Int, val yMax: Int)
+@KiteFontEngineApi
+public data class GlyphBbox(public val xMin: Int, public val yMin: Int, public val xMax: Int, public val yMax: Int)
 
 /**
  * Parsed glyph outline. TrueType outlines are sequences of contours, where
@@ -640,14 +664,15 @@ internal data class GlyphBbox(val xMin: Int, val yMin: Int, val xMax: Int, val y
  * The outline is in font design units (multiply by `fontSize / unitsPerEm`
  * to get text units). Y is positive-up, the typical TrueType convention.
  */
-internal data class GlyphOutline(val contours: List<Contour>, val bbox: GlyphBbox) {
+@KiteFontEngineApi
+public data class GlyphOutline(public val contours: List<Contour>, public val bbox: GlyphBbox) {
 
     internal fun movedX(dx: Int): GlyphOutline = if (dx == 0) this else GlyphOutline(
         contours.map { c -> Contour(c.points.map { GlyphPoint(it.x + dx, it.y, it.onCurve) }) },
         GlyphBbox(bbox.xMin + dx, bbox.yMin, bbox.xMax + dx, bbox.yMax),
     )
 
-    fun toKitePath(): KitePath {
+    public fun toKitePath(): KitePath {
         val b = KitePath.Builder()
         for (contour in contours) {
             renderContour(contour.points, b)

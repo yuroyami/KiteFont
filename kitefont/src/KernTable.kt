@@ -1,13 +1,14 @@
 package io.github.yuroyami.kitefont
 
 /** The pairs of the `kern` table (OpenType 1.9, "kern", format 0), which counts for a font whose GPOS does not kern. */
-internal class KernTable private constructor(private val pairs: Map<Int, Int>) {
+@KiteFontEngineApi
+public class KernTable private constructor(private val pairs: Map<Int, Int>) {
 
     /** The change of the space between [left] and [right], as they stand on the line. */
-    fun between(left: Int, right: Int): Int = pairs[(left shl 16) or right] ?: 0
+    public fun between(left: Int, right: Int): Int = pairs[(left shl 16) or right] ?: 0
 
-    companion object {
-        fun from(table: ByteArray?): KernTable? {
+    public companion object {
+        public fun from(table: ByteArray?): KernTable? {
             table ?: return null
             val pairs = HashMap<Int, Int>()
             runCatching {

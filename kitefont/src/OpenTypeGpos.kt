@@ -14,26 +14,30 @@ package io.github.yuroyami.kitefont
  * The lookups are read from the bytes of the table while they apply, so a large class table
  * costs no memory.
  */
-internal class OpenTypeGpos private constructor(
+@KiteFontEngineApi
+public class OpenTypeGpos private constructor(
     private val reader: LayoutReader,
     private val planner: LayoutPlanner,
     private val lookups: List<Lookup?>,
     private val gdef: Gdef,
 ) {
-    /** The places of the glyphs of a run, in font units: the offset of each drawing and the advance after it. */
-    class Placement(val xOffset: IntArray, val yOffset: IntArray, val advance: IntArray)
+    /** The places of the glyphs of a run, in font units: the offset of each drawing from the pen, where y points up, and the advance after it. */
+    public class Placement(public val xOffset: IntArray, public val yOffset: IntArray, public val advance: IntArray)
+
+    /** The offset of a mark from the glyph it goes on, in font units. [y] points up. */
+    public class Offset internal constructor(public val x: Int, public val y: Int)
 
     private class Lookup(val flag: Int, val markSet: Int, val types: IntArray, val subtables: IntArray)
 
     private val b get() = reader.bytes
 
     /** True when a text of [script] and [language] takes a `kern` feature, so the `kern` table does not count. */
-    fun kerns(script: String, language: String?): Boolean = hasFeature("kern", script, language)
+    public fun kerns(script: String, language: String?): Boolean = hasFeature("kern", script, language)
 
-    fun hasFeature(tag: String, script: String, language: String?): Boolean = planner.featuresOf(script, language).any { it.tag == tag }
+    public fun hasFeature(tag: String, script: String, language: String?): Boolean = planner.featuresOf(script, language).any { it.tag == tag }
 
     /** The change of the space between [left] and [right] by the kerning of any script. */
-    fun kerning(left: Int, right: Int): Int {
+    public fun kerning(left: Int, right: Int): Int {
         val glyphs = listOf(GsubGlyph(left, 0), GsubGlyph(right, 1))
         val run = Run(glyphs, Placement(IntArray(2), IntArray(2), IntArray(2)), false)
         for (index in planner.lookupsOf("kern") + planner.lookupsOf("dist")) {
@@ -44,16 +48,29 @@ internal class OpenTypeGpos private constructor(
     }
 
     /**
-     * Moves [glyphs] from the places that [at] gives them, which hold their advances. [beforeFinish] can
-     * still change the advances before the marks find their place over their base.
+     * Moves [glyphs], one run in logical order, from the places that [at] gives them, which hold their advances.
+     * [script] and [language] are OpenType tags. [beforeFinish] can still change the advances before the marks find
+     * their place over their base.
+     *
+     * With [vertical], the run goes down the page: [Placement.advance] counts downward, and [Placement.yOffset] still
+     * upward. Marks attach, and pairs do not kern, as in HarfBuzz. A mark keeps to its base, so when [at] already holds the
+     * offset of each glyph from its vertical origin, the marks go along with their bases. [rightToLeft] then has no effect.
+     *
+     * The glyphs can come from the caller. [GsubGlyph.setLigature] and [GsubGlyph.setLigatureComponent] then tell
+     * which letter of a ligature a mark belongs to.
      */
-    fun position(glyphs: List<GsubGlyph>, at: Placement, script: String, language: String?, rightToLeft: Boolean, beforeFinish: () -> Unit = {}) {
-        val run = Run(glyphs, at, rightToLeft)
+    public fun position(
+        glyphs: List<GsubGlyph>, at: Placement, script: String, language: String?, rightToLeft: Boolean,
+        vertical: Boolean = false, beforeFinish: () -> Unit = {},
+    ) {
+        require(at.xOffset.size == glyphs.size && at.yOffset.size == glyphs.size && at.advance.size == glyphs.size) { "the places are not those of ${glyphs.size} glyphs" }
+        val run = Run(glyphs, at, rightToLeft && !vertical, vertical)
         // lookup index -> whether a mark feature references it
         val active = HashMap<Int, Boolean>()
         val features = planner.featuresOf(script, language)
+        val wanted = if (vertical) MARK_FEATURES else FEATURES
         for ((k, f) in features.withIndex()) {
-            if (f.tag !in FEATURES && !(k == 0 && f.tag !in OPTIONAL)) continue
+            if (f.tag !in wanted && !(k == 0 && f.tag !in OPTIONAL)) continue
             val marks = f.tag == "mark" || f.tag == "mkmk"
             for (li in f.lookups) active[li] = active[li] == true || marks
         }
@@ -69,6 +86,45 @@ internal class OpenTypeGpos private constructor(
         }
         beforeFinish()
         run.finish()
+    }
+
+    /**
+     * Where the glyph [mark] goes on the glyph [base]: the offset of its origin from the origin of [base], or null when the
+     * font has no anchors for the pair. With no [script], the lookups of every script count, else those of the
+     * OpenType tags [script] and [language].
+     */
+    public fun baseOffset(base: Int, mark: Int, script: String? = null, language: String? = null): Offset? =
+        offset(MARK_TO_BASE, GsubGlyph(base, 0), GsubGlyph(mark, 0, isMark = true), script, language)
+
+    /** [baseOffset] for a [mark] that goes on another mark, [below]. */
+    public fun stackOffset(below: Int, mark: Int, script: String? = null, language: String? = null): Offset? =
+        offset(MARK_TO_MARK, GsubGlyph(below, 0, isMark = true), GsubGlyph(mark, 0, isMark = true), script, language)
+
+    /**
+     * [baseOffset] for a [mark] that goes on letter [component] of the glyph [ligature]. The first letter is 1, as in
+     * [GsubGlyph.component]. A number past the last letter gives the last one.
+     */
+    public fun ligatureOffset(ligature: Int, mark: Int, component: Int, script: String? = null, language: String? = null): Offset? {
+        val on = GsubGlyph(ligature, 0).also { it.setLigature(1, component) }
+        return offset(MARK_TO_LIGATURE, on, GsubGlyph(mark, 0, isMark = true).also { it.setLigatureComponent(1, component) }, script, language)
+    }
+
+    private fun offset(type: Int, on: GsubGlyph, mark: GsubGlyph, script: String?, language: String?): Offset? {
+        val indices = if (script == null) lookups.indices.toList() else {
+            planner.featuresOf(script, language).filter { it.tag in MARK_FEATURES }.flatMap { it.lookups.asList() }.distinct().sorted()
+        }
+        var found: Offset? = null
+        for (index in indices) {
+            val lookup = lookups.getOrNull(index) ?: continue
+            if (lookup.types.none { it == type } || gdef.skips(mark, lookup.flag, lookup.markSet)) continue
+            val at = Placement(IntArray(2), IntArray(2), IntArray(2))
+            if (Run(listOf(on, mark), at, false).apply(lookup, 1) < 0) continue
+            val offset = Offset(at.xOffset[1], at.yOffset[1])
+            // In a run, a later lookup moves the mark again. Without a script, the lookups of other scripts must not.
+            if (script == null) return offset
+            found = offset
+        }
+        return found
     }
 
     /* ─── Reading ─── */
@@ -117,7 +173,7 @@ internal class OpenTypeGpos private constructor(
     }
 
     /** One run while the lookups apply. */
-    private inner class Run(val glyphs: List<GsubGlyph>, val at: Placement, val rightToLeft: Boolean) {
+    private inner class Run(val glyphs: List<GsubGlyph>, val at: Placement, val rightToLeft: Boolean, val vertical: Boolean = false) {
         private val n = glyphs.size
 
         /** The distance from each attached glyph to the glyph it hangs on, 0 for none. */
@@ -169,7 +225,9 @@ internal class OpenTypeGpos private constructor(
             var p = v
             if (format and 1 != 0) { at.xOffset[i] += s16(p); p += 2 }
             if (format and 2 != 0) { at.yOffset[i] += s16(p); p += 2 }
-            if (format and 4 != 0) at.advance[i] += s16(p)
+            if (format and 4 != 0) { if (!vertical) at.advance[i] += s16(p); p += 2 }
+            // The font counts this one downward too.
+            if (format and 8 != 0 && vertical) at.advance[i] += s16(p)
         }
 
         private fun size(format: Int): Int = 2 * (format and 0xFF).countOneBits()
@@ -228,7 +286,8 @@ internal class OpenTypeGpos private constructor(
         }
 
         private fun cursive(lookup: Lookup, s: Int, j: Int): Int {
-            if (u16(s) != 1) return -1
+            // The letters of a line that goes down the page do not join.
+            if (vertical || u16(s) != 1) return -1
             val coverageAt = s + u16(s + 2)
             val count = u16(s + 4)
             val c = coverage(coverageAt, glyphs[j].gid)
@@ -493,13 +552,14 @@ internal class OpenTypeGpos private constructor(
                     if (cursive[k]) continue
                     at.xOffset[k] += at.xOffset[on]
                     // From the start of the mark back to the start of its base.
-                    at.xOffset[k] += if (rightToLeft) pen[k + 1] - pen[on + 1] else pen[on] - pen[k]
+                    if (vertical) at.yOffset[k] += pen[k] - pen[on]
+                    else at.xOffset[k] += if (rightToLeft) pen[k + 1] - pen[on + 1] else pen[on] - pen[k]
                 }
             }
         }
     }
 
-    companion object {
+    public companion object {
         private const val SINGLE = 1
         private const val PAIR = 2
         private const val CURSIVE = 3
@@ -513,6 +573,9 @@ internal class OpenTypeGpos private constructor(
         /** The features that apply without being asked for. */
         private val FEATURES = setOf("kern", "dist", "curs", "mark", "mkmk", "abvm", "blwm")
 
+        /** Those of [FEATURES] that place marks, which also apply to a line that goes down the page. */
+        private val MARK_FEATURES = setOf("mark", "mkmk", "abvm", "blwm")
+
         /** Features that a caller turns on, which apply here only when a font requires them. */
         private val OPTIONAL = setOf("cpsp", "halt", "palt", "valt", "vhal", "vkrn", "vpal", "lfbd", "rtbd", "opbd")
 
@@ -520,7 +583,7 @@ internal class OpenTypeGpos private constructor(
         private const val MAX_NESTING = 64
 
         /** The GPOS table [table], or null when it has no lookup that reads. */
-        fun from(table: ByteArray?, gdef: Gdef): OpenTypeGpos? {
+        public fun from(table: ByteArray?, gdef: Gdef): OpenTypeGpos? {
             table ?: return null
             return runCatching {
                 val r = LayoutReader(table)

@@ -12,10 +12,11 @@ import kotlin.math.roundToLong
  * segment becomes the cubic it equals. Hints, subroutines and widths are dropped. The result is
  * CID-keyed, and the CID of each glyph is its glyph id.
  */
-internal object Cff2Converter {
+@KiteFontEngineApi
+public object Cff2Converter {
 
     /** [cff2] at its default instance as a CFF program, its glyphs in the same order. */
-    fun toCff(cff2: CffFont): ByteArray {
+    public fun toCff(cff2: CffFont): ByteArray {
         val n = cff2.numGlyphs.coerceAtLeast(1)
         val charStrings = List(n) { gid -> charString(cff2.outline(gid)) }
 
@@ -70,7 +71,7 @@ internal object Cff2Converter {
     }
 
     /** A Type 2 charstring that draws [path], in the program's units, with no hints. [width] is the advance minus the nominal width, or null for the default width. */
-    internal fun charString(path: KitePath?, width: Double? = null): ByteArray {
+    public fun charString(path: KitePath?, width: Double? = null): ByteArray {
         val out = ByteArrayBuilder(64)
         if (width != null) num(out, width)
         var x = 0.0

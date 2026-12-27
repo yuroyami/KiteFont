@@ -7,7 +7,8 @@ package io.github.yuroyami.kitefont
  * It writes `glyf`, `loca` and `hmtx` again, patches `head`, `maxp` and `hhea`, and copies the
  * tables of [COPY_VERBATIM]. The result has no `cmap`, so a caller finds its glyphs by id.
  */
-internal object TrueTypeSubsetter {
+@KiteFontEngineApi
+public object TrueTypeSubsetter {
 
     // Tables copied unchanged when present (no glyph-id-indexed data, so safe).
     // NOT cmap (maps Unicode→old gid, which renumbering invalidates) and NOT post
@@ -21,9 +22,10 @@ internal object TrueTypeSubsetter {
     // so a verbatim copy is safe.
     private val COPY_VERBATIM = listOf("name", "OS/2", "cvt ", "fpgm", "prep")
 
-    class Subset(val fontBytes: ByteArray, val oldToNew: Map<Int, Int>)
+    /** The new font, and the new id of each glyph that it keeps. */
+    public class Subset internal constructor(public val fontBytes: ByteArray, public val oldToNew: Map<Int, Int>)
 
-    fun subset(font: TrueTypeFont, usedGids: Set<Int>): Subset {
+    public fun subset(font: TrueTypeFont, usedGids: Set<Int>): Subset {
         require(font.hasTable("glyf")) { "the font has no TrueType outlines" }
         // 1. Transitive glyph closure, always including .notdef (gid 0). Gid 0 is
         //    queued like any other seed (not pre-added to the closure) so that its

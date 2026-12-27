@@ -9,20 +9,21 @@ package io.github.yuroyami.kitefont
  * character that the file does not list is transparent when it is a non-spacing or enclosing
  * mark or a format character, and non-joining otherwise, as the header of that file says.
  */
-internal object ArabicJoining {
+@KiteFontEngineApi
+public object ArabicJoining {
 
     /**
      * The joining types, with the two joining groups of Syriac that have forms of their own:
      * non-joining, left-joining, right-joining, dual-joining, Alaph, Dalath and Rish, and
      * transparent. A join-causing character, such as ZWJ or tatweel, counts as dual-joining.
      */
-    enum class Jt { U, L, R, D, ALAPH, DALATH_RISH, T }
+    internal enum class Jt { U, L, R, D, ALAPH, DALATH_RISH, T }
 
     /** The contextual forms, each named after its GSUB feature. */
-    enum class Form { ISOL, INIT, MEDI, FINA, FIN2, FIN3, MED2 }
+    public enum class Form { ISOL, INIT, MEDI, FINA, FIN2, FIN3, MED2 }
 
     /** True if any code point in [cps] is in a script that joins, such as Arabic, Syriac, Mongolian or Adlam. */
-    fun hasArabic(cps: IntArray): Boolean = cps.any { UnicodeScript.of(it) in JOINING_SCRIPTS }
+    public fun hasArabic(cps: IntArray): Boolean = cps.any { UnicodeScript.of(it) in JOINING_SCRIPTS }
 
     /** The scripts that HarfBuzz gives joining forms, by their ISO 15924 codes. */
     private val JOINING_SCRIPTS = setOf(
@@ -30,13 +31,13 @@ internal object ArabicJoining {
     )
 
     /** The GSUB feature tag of [form]. */
-    fun feature(form: Form): String = form.name.lowercase()
+    public fun feature(form: Form): String = form.name.lowercase()
 
     /**
      * The form of each character of [cps], in logical order, or null for a character that
      * takes none: a non-joining or a transparent one. HarfBuzz's state machine decides it.
      */
-    fun forms(cps: IntArray): Array<Form?> {
+    public fun forms(cps: IntArray): Array<Form?> {
         val out = arrayOfNulls<Form>(cps.size)
         var prev = -1
         var state = 0
@@ -55,7 +56,7 @@ internal object ArabicJoining {
     }
 
     /** The joining type of [cp]. */
-    fun type(cp: Int): Jt = when (table[cp]) {
+    internal fun type(cp: Int): Jt = when (table[cp]) {
         1 -> Jt.L
         2 -> Jt.R
         3 -> Jt.D

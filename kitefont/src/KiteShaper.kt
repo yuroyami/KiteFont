@@ -124,11 +124,12 @@ public class KiteShaper(
                 at.advance[k] = 0
             }
         }
+        val marks = TextShaper.markAdvance(script, gsub)
         fun finishAdvances() {
-            if (!syllabic && !universal && script != "hang") clearMarks()
+            if (marks == TextShaper.MarkAdvance.CLEARED_AFTER) clearMarks()
             for ((k, g) in glyphs.withIndex()) if (invisible(g)) { at.advance[k] = 0; at.xOffset[k] = 0; at.yOffset[k] = 0 }
         }
-        if (universal) clearMarks()
+        if (marks == TextShaper.MarkAdvance.CLEARED_BEFORE) clearMarks()
         val kern = font.kernTable?.takeIf { !syllabic && !universal && script != "thai" && script != "lao " && gpos?.kerns(script, language) != true }
         gpos?.position(glyphs, at, script, language, rtl) {
             if (kern != null) kern(glyphs, at, kern, rtl)

@@ -12,6 +12,8 @@ settings:
     # Keep abi-tools in build-plugins/abi-check/module.yaml at the same version.
     version: 2.5.0
     explicitApi: strict
+    # The library itself uses the parts that it marks for other engines.
+    optIns: [ io.github.yuroyami.kitefont.KiteFontEngineApi ]
   jvm:
     jdk:
       version: 25

@@ -14,16 +14,17 @@ package io.github.yuroyami.kitefont
  *
  * [single] and [ligatures] read one feature on its own, for a caller that wants one glyph.
  */
-internal class OpenTypeGsub private constructor(
+@KiteFontEngineApi
+public class OpenTypeGsub private constructor(
     private val planner: LayoutPlanner,
     private val lookups: List<Lookup?>,
     private val gdef: Gdef,
 ) {
     /** A ligature rule: [rest] are the 2nd..nth component glyph ids, [lig] the result. */
-    class LigRule(val rest: IntArray, val lig: Int)
+    public class LigRule internal constructor(public val rest: IntArray, public val lig: Int)
 
     /** The single-substitution glyph for [gid] under [feature], or null. */
-    fun single(feature: String, gid: Int): Int? {
+    public fun single(feature: String, gid: Int): Int? {
         for (lookup in lookupsOf(feature)) {
             for (st in lookup.subtables) if (st is SingleSubst) st.substitute(gid)?.let { return it }
         }
@@ -31,7 +32,7 @@ internal class OpenTypeGsub private constructor(
     }
 
     /** Ligature rules whose first component is [firstGid] under [feature], longest first. */
-    fun ligatures(feature: String, firstGid: Int): List<LigRule>? {
+    public fun ligatures(feature: String, firstGid: Int): List<LigRule>? {
         val out = ArrayList<LigRule>()
         for (lookup in lookupsOf(feature)) {
             for (st in lookup.subtables) if (st is LigatureSubst) st.rulesFor(firstGid)?.let { out.addAll(it) }
@@ -39,11 +40,11 @@ internal class OpenTypeGsub private constructor(
         return out.takeIf { it.isNotEmpty() }?.sortedByDescending { it.rest.size }
     }
 
-    val hasArabicJoining: Boolean
+    public val hasArabicJoining: Boolean
         get() = planner.hasFeature { it == "init" || it == "medi" || it == "fina" }
 
     /** True when the table has a script record tagged [tag], such as `arab` or `dev2`. */
-    fun hasScript(tag: String): Boolean = planner.hasScript(tag)
+    public fun hasScript(tag: String): Boolean = planner.hasScript(tag)
 
     /** The lookups of every feature record tagged [tag], whatever its script, in LookupList order. */
     private fun lookupsOf(tag: String): List<Lookup> = planner.lookupsOf(tag).mapNotNull { lookups.getOrNull(it) }
@@ -66,7 +67,7 @@ internal class OpenTypeGsub private constructor(
      * the input, a ZWJ always passes, and a ZWNJ passes unless a feature in [manualZwnj]
      * references the lookup.
      */
-    fun substitute(
+    public fun substitute(
         glyphs: MutableList<GsubGlyph>,
         script: String,
         language: String?,
@@ -111,7 +112,7 @@ internal class OpenTypeGsub private constructor(
      * [zeroContext], a chained rule counts only when it needs no glyphs before or after its
      * input; without it, the rule counts whatever glyphs it needs around the input.
      */
-    fun wouldSubstitute(feature: String, script: String, language: String?, gids: IntArray, zeroContext: Boolean = true): Boolean {
+    public fun wouldSubstitute(feature: String, script: String, language: String?, gids: IntArray, zeroContext: Boolean = true): Boolean {
         if (gids.isEmpty()) return false
         val indices = planner.featuresOf(script, language).filter { it.tag == feature }.flatMap { it.lookups.asList() }
         for (li in indices) {
@@ -119,6 +120,18 @@ internal class OpenTypeGsub private constructor(
             for (st in lookup.subtables) if (wouldApply(st, gids, zeroContext)) return true
         }
         return false
+    }
+
+    /**
+     * The form of [gid] that the feature `locl` gives a text of [script] and [language], both OpenType tags, for a
+     * glyph that is shaped on its own, such as an ideograph. Null when the font has no rules of its own for that
+     * language, or none that changes the glyph into one other glyph.
+     */
+    public fun localForm(gid: Int, script: String, language: String): Int? {
+        if (!planner.hasLanguage(script, language)) return null
+        val glyphs = mutableListOf(GsubGlyph(gid, 0))
+        substitute(glyphs, script, language, LOCAL_FORMS)
+        return glyphs.singleOrNull()?.gid?.takeIf { it != gid }
     }
 
     private fun wouldApply(st: Subtable, gids: IntArray, zeroContext: Boolean): Boolean {
@@ -154,12 +167,12 @@ internal class OpenTypeGsub private constructor(
      * and HB_BUFFER_MAX_LEN_FACTOR. All [substitute] calls of a run share one. Once spent, nothing more
      * applies.
      */
-    class Budget(length: Int) {
-        var ops: Long = maxOf(length.toLong() * 1024, 16_384L)
-        val maxLength: Int = maxOf(length.toLong() * 64, 16_384L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    public class Budget(length: Int) {
+        internal var ops: Long = maxOf(length.toLong() * 1024, 16_384L)
+        internal val maxLength: Int = maxOf(length.toLong() * 64, 16_384L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
         /** The last ligature id, so that every ligature of the run has its own. */
-        var ligatures: Int = 0
+        internal var ligatures: Int = 0
     }
 
     /**
@@ -564,12 +577,14 @@ internal class OpenTypeGsub private constructor(
         val coverage: Coverage, val backtrack: List<Coverage>, val lookahead: List<Coverage>, val substitutes: IntArray,
     ) : Subtable()
 
-    companion object {
+    public companion object {
         /**
          * A table with no scripts, features or lookups, for a font without GSUB. A shaper still
          * reorders and normalizes its text, as HarfBuzz does for such a font.
          */
-        val EMPTY: OpenTypeGsub = OpenTypeGsub(LayoutPlanner.EMPTY, emptyList(), Gdef.NONE)
+        public val EMPTY: OpenTypeGsub = OpenTypeGsub(LayoutPlanner.EMPTY, emptyList(), Gdef.NONE)
+
+        private val LOCAL_FORMS = listOf(listOf("locl"))
 
         private const val BASE = Gdef.BASE
         private const val LIGATURE = Gdef.LIGATURE
@@ -579,7 +594,7 @@ internal class OpenTypeGsub private constructor(
         private const val MAX_NESTING = 64
 
         /** The GSUB table [gsub] with the glyph classes of [gdef], or null when [gsub] cannot be read. */
-        fun from(gsub: ByteArray?, gdef: Gdef = Gdef.NONE): OpenTypeGsub? {
+        public fun from(gsub: ByteArray?, gdef: Gdef = Gdef.NONE): OpenTypeGsub? {
             gsub ?: return null
             return runCatching { Parser(LayoutReader(gsub)).table(gdef) }.getOrNull()
         }
@@ -780,24 +795,25 @@ internal class GsubRun(private val table: OpenTypeGsub, private val language: St
  *   lookup may pass over, or null for any other glyph. CGJ, the Mongolian free variation
  *   selectors and the tag characters stay null, because HarfBuzz does not pass over them in GSUB.
  */
-internal class GsubGlyph(
-    var gid: Int,
-    var cluster: Int,
-    var features: Set<String> = emptySet(),
-    val isMark: Boolean = false,
-    val ignorable: Ignorable? = null,
+@KiteFontEngineApi
+public class GsubGlyph(
+    public var gid: Int,
+    public var cluster: Int,
+    public var features: Set<String> = emptySet(),
+    public val isMark: Boolean = false,
+    public val ignorable: Ignorable? = null,
 ) {
     /** The default ignorable characters a lookup may pass over, as HarfBuzz tells them apart. */
-    enum class Ignorable { ZWJ, ZWNJ, OTHER }
+    public enum class Ignorable { ZWJ, ZWNJ, OTHER }
 
     /** The syllable of the glyph, which a per-syllable lookup does not match across. */
-    var syllable: Int = 0
+    public var syllable: Int = 0
 
     /** Free for the shaper: the category and position an Indic shaper keeps with each glyph. */
-    var shaperData: Int = 0
+    public var shaperData: Int = 0
 
     /** How many glyphs a ligature joined into this one, 1 for any other glyph. */
-    var components: Int = 1
+    public var components: Int = 1
         internal set
 
     /**
@@ -805,14 +821,14 @@ internal class GsubGlyph(
      * shaper may clear it, as HarfBuzz clears it between the stages of its Universal Shaping
      * Engine to see what the next stage substitutes.
      */
-    var substituted: Boolean = false
+    public var substituted: Boolean = false
 
     /**
      * The ligature component this glyph belongs to, as HarfBuzz's lig_comp counts it: for a mark
      * a ligature passed over, the component of the ligature it attaches to; for a part of a
      * multiple substitution, its index among the parts; 0 for a ligature and any other glyph.
      */
-    val component: Int get() = if (ligBase) 0 else ligComp
+    public val component: Int get() = if (ligBase) 0 else ligComp
 
     /** The ligature this glyph is, or attaches to, as HarfBuzz's lig_id numbers them; 0 for none. */
     internal var ligId: Int = 0
@@ -821,19 +837,45 @@ internal class GsubGlyph(
     internal var ligComponents: Int = 1
 
     /** True once a ligature substitution produced this glyph. A shaper may clear it. */
-    var ligated: Boolean = false
+    public var ligated: Boolean = false
 
     /** True when a multiple substitution produced this glyph and no ligature has joined it since. A shaper may clear it. */
-    var multiplied: Boolean = false
+    public var multiplied: Boolean = false
 
     /**
      * True for a glyph a shaper inserted, such as a dotted circle. Until a substitution replaces
      * it, it has no glyph class, so no lookup flag passes over it, as in HarfBuzz.
      */
-    var inserted: Boolean = false
+    public var inserted: Boolean = false
 
     /** The space character that this glyph of the ASCII space draws because the font has no glyph for it, or 0. */
-    var space: Int = 0
+    public var space: Int = 0
+
+    /**
+     * Makes this glyph a ligature of [components] letters, for a ligature that the caller made and not [OpenTypeGsub.substitute].
+     * [id] is a positive number that no other ligature of the run has.
+     */
+    public fun setLigature(id: Int, components: Int) {
+        require(id > 0 && components > 0) { "ligature $id of $components components" }
+        ligId = id
+        ligBase = true
+        ligComp = 0
+        ligComponents = components
+        this.components = components
+        ligated = true
+        multiplied = false
+    }
+
+    /**
+     * Puts this mark on letter [component] of the ligature [id], see [setLigature]. The first letter is 1.
+     * [OpenTypeGpos.position] puts a mark without a letter on the last one.
+     */
+    public fun setLigatureComponent(id: Int, component: Int) {
+        require(id > 0 && component > 0) { "component $component of ligature $id" }
+        ligId = id
+        ligBase = false
+        ligComp = component
+    }
 
     internal fun copy(gid: Int): GsubGlyph = GsubGlyph(gid, cluster, features, isMark, ignorable).also {
         it.components = components

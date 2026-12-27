@@ -64,13 +64,24 @@ public object Bidi {
     }
 
     /**
-     * Resolves an embedding level for each code point of one paragraph at [paraLevel], with rule L1
-     * for the paragraph as one line. A character that rule X9 removes, such as ZWJ, takes the level
+     * Resolves an embedding level for each code point of a text at [paraLevel], with rule L1
+     * for each paragraph as one line. A paragraph separator, such as a line feed, ends every embedding and override. A character that rule X9 removes, such as ZWJ, takes the level
      * of the character before it. When the paragraph breaks into lines, [lineLevels] applies L1 to
      * each of them.
      */
-    public fun resolveLevels(cps: IntArray, paraLevel: Int): IntArray =
-        resolve(IntArray(cps.size) { classify(cps[it]) }, cps, paraLevel, intArrayOf(cps.size))
+    public fun resolveLevels(cps: IntArray, paraLevel: Int): IntArray {
+        val types = IntArray(cps.size) { classify(cps[it]) }
+        val out = IntArray(cps.size)
+        var start = 0
+        while (start < cps.size) {
+            var end = start
+            while (end < cps.size && types[end] != B) end++
+            if (end < cps.size) end++
+            resolve(types.copyOfRange(start, end), cps.copyOfRange(start, end), paraLevel, intArrayOf(end - start)).copyInto(out, start)
+            start = end
+        }
+        return out
+    }
 
     /**
      * Rule L1 for one line whose code points [cps] have the resolved [levels]: a segment or

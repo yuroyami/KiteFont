@@ -31,7 +31,7 @@ public class TrueTypeFont private constructor(
     public val numGlyphs: Int get() = maxp.numGlyphs
 
     /** The paths of the glyphs that were drawn. The points they come from are not kept. */
-    private val paths = BoundedCache<Int, KitePath>()
+    private val paths = BoundedCache<Int, KitePath> { it.segments.size }
 
     /** The bytes of the font program that this face keeps. */
     public val programBytes: Int get() = reader.size
@@ -59,6 +59,9 @@ public class TrueTypeFont private constructor(
     public fun rawTable(tag: String): ByteArray? =
         tables[tag]?.let { reader.slice(it.offset, it.length) }
 
+    /** A reader of the SFNT table [tag] that copies nothing, or null when the font has no such table. */
+    internal fun tableReader(tag: String): TtfReader? = tables[tag]?.let { reader.part(it.offset, it.length) }
+
     /** [rawTable] for a table the font can do without: null as well when its entry points outside the file. */
     internal fun optionalTable(tag: String): ByteArray? = try {
         rawTable(tag)
@@ -85,12 +88,11 @@ public class TrueTypeFont private constructor(
     }
 
     /**
-     * The component glyph ids a composite [glyphId] references (empty for a simple
-     * or empty glyph). The subsetter uses this to pull a composite's dependencies
+     * The component glyph ids that the composite glyph of the bytes [b] references (empty for
+     * a simple or empty glyph). The subsetter uses this to pull a composite's dependencies
      * into the subset and to renumber the references.
      */
-    internal fun compositeChildGids(glyphId: Int): List<Int> {
-        val b = glyfBytes(glyphId)
+    internal fun compositeChildGids(b: ByteArray): List<Int> {
         if (b.size < 10) return emptyList()
         // numberOfContours < 0 marks a composite glyph.
         if (u16(b, 0).toShort() >= 0) return emptyList()
@@ -148,11 +150,18 @@ public class TrueTypeFont private constructor(
 
         /** Where the origin of each parsed glyph lies: `xMin` minus the left side bearing. */
         val origins = HashMap<Int, Int>()
-        var points = 0L
+        private var points = 0L
+        private var read = 0L
 
         fun spend(n: Int) {
             points += n
             if (points > MAX_GLYPH_POINTS) throw FontFormatException("a composite glyph of more than $MAX_GLYPH_POINTS points")
+        }
+
+        /** Counts [n] components, contours or points that were read. */
+        fun read(n: Int) {
+            read += n
+            if (read > MAX_GLYPH_READS) throw FontFormatException("a glyph of more than $MAX_GLYPH_READS parts")
         }
     }
 
@@ -178,10 +187,10 @@ public class TrueTypeFont private constructor(
         val xMax = r.s16()
         val yMax = r.s16()
         val bbox = GlyphBbox(xMin, yMin, xMax, yMax)
-        hmtx.leftSideBearing(glyphId)?.let { budget.origins[glyphId] = xMin - it }
+        budget.origins[glyphId] = hmtx.leftSideBearing(glyphId)?.let { xMin - it } ?: 0
 
         return if (numberOfContours >= 0) {
-            parseSimpleGlyph(r, numberOfContours, bbox)
+            parseSimpleGlyph(r, numberOfContours, bbox, budget)
         } else {
             parseCompositeGlyph(r, glyphId, bbox, depth, active, budget)
         }
@@ -189,12 +198,14 @@ public class TrueTypeFont private constructor(
 
     /* ─── Simple glyph (most glyphs) ─────────────────────────────────────── */
 
-    private fun parseSimpleGlyph(reader: TtfReader, numContours: Int, bbox: GlyphBbox): GlyphOutline {
+    private fun parseSimpleGlyph(reader: TtfReader, numContours: Int, bbox: GlyphBbox, budget: GlyphBudget): GlyphOutline {
         if (numContours == 0) return GlyphOutline(emptyList(), bbox)
+        budget.read(numContours)
 
         // endPtsOfContours: numContours entries, last one + 1 = total point count.
         val endPts = IntArray(numContours) { reader.u16() }
         val numPoints = endPts.last() + 1
+        budget.read(numPoints)
 
         // Skip instructions.
         val instructionLength = reader.u16()
@@ -275,6 +286,7 @@ public class TrueTypeFont private constructor(
             // Every point placed so far, for components that attach to one by its number.
             val placed = ArrayList<GlyphPoint>()
             while (true) {
+                budget.read(1)
                 val flags = reader.u16()
                 val childGlyphId = reader.u16()
 
@@ -488,7 +500,8 @@ public class TrueTypeFont private constructor(
             }
             val face = parse(bytes, faceIndex)
             // Tables can share bytes, but a face larger than its file is damaged.
-            if (face.tables.values.sumOf { it.length.toLong() } > bytes.size) throw FontFormatException("the tables of face $faceIndex overlap")
+            val lengths = face.tables.values.map { it.length.toLong() }
+            if (lengths.any { it < 0 } || lengths.sum() > bytes.size) throw FontFormatException("the tables of face $faceIndex are damaged")
             return SfntWriter.assemble(LinkedHashMap<String, ByteArray>().apply {
                 for (tag in face.tables.keys.sorted()) face.rawTable(tag)?.let { put(tag, it) }
             })
@@ -751,3 +764,6 @@ public data class GlyphOutline(public val contours: List<Contour>, public val bb
 
 /** The most points one glyph may collect from its components. `maxp` allows 65,535 a glyph. */
 private const val MAX_GLYPH_POINTS = 262_144L
+
+/** The most components, contours and points that are read for one glyph, each component glyph once. */
+private const val MAX_GLYPH_READS = 1_048_576L

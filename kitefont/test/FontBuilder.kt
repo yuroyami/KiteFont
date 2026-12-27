@@ -94,6 +94,58 @@ internal object FontBuilder {
         )
     }
 
+    /* ── Layout ── */
+
+    private fun cat(parts: List<ByteArray>): ByteArray = ByteArrayBuilder().also { for (p in parts) it.append(p) }.toByteArray()
+
+    /** The tables of a font that maps each code point to its glyph. Every glyph is 500 units wide, but for those in [widths]. */
+    fun mappedTables(map: Map<Int, Int>, widths: Map<Int, Int> = emptyMap(), glyphs: Int = map.values.max() + 1): List<Pair<String, ByteArray>> {
+        val groups = map.entries.sortedBy { it.key }.map { (cp, gid) -> u32(cp) + u32(cp) + u32(gid) }
+        val cmap = cmap(3, 10, u16(12) + u16(0) + u32(16 + 12 * groups.size) + u32(0) + u32(groups.size) + cat(groups))
+        return glyfTables(List(glyphs) { if (it == 0) NONE else square(0, 100) }, List(glyphs) { (widths[it] ?: 500) to 0 }, cmap)
+    }
+
+    /** A font of [mappedTables] with the tables [extra]. */
+    fun mapped(map: Map<Int, Int>, vararg extra: Pair<String, ByteArray>, widths: Map<Int, Int> = emptyMap(), glyphs: Int = map.values.max() + 1): KiteFont =
+        KiteFont.parse(sfnt((mappedTables(map, widths, glyphs) + extra).sortedBy { it.first }))
+
+    /**
+     * A `GSUB` or `GPOS` table for [script]. Each of [features] is a tag with the lookups that it takes. [required] is the index
+     * of the required feature, and [language] the tag of the only language system, which is the default one when it is null.
+     */
+    fun layout(script: String, features: List<Pair<String, List<Int>>>, lookups: List<ByteArray>, required: Int = -1, language: String? = null): ByteArray {
+        val chosen = features.indices.filter { it != required }
+        val system = u16(0) + u16(if (required < 0) 0xFFFF else required) + u16(chosen.size) + cat(chosen.map { u16(it) })
+        val scripts = u16(1) + script.encodeToByteArray() + u16(8) +
+            (if (language == null) u16(4) + u16(0) else u16(0) + u16(1) + language.encodeToByteArray() + u16(10)) + system
+        val bodies = features.map { (_, list) -> u16(0) + u16(list.size) + cat(list.map { u16(it) }) }
+        var at = 2 + 6 * features.size
+        val records = features.mapIndexed { i, (tag, _) -> (tag.encodeToByteArray() + u16(at)).also { at += bodies[i].size } }
+        val featureList = u16(features.size) + cat(records) + cat(bodies)
+        at = 2 + 2 * lookups.size
+        val lookupList = u16(lookups.size) + cat(lookups.map { l -> u16(at).also { at += l.size } }) + cat(lookups)
+        return u32(0x10000) + u16(10) + u16(10 + scripts.size) + u16(10 + scripts.size + featureList.size) + scripts + featureList + lookupList
+    }
+
+    private fun lookup(type: Int, subtable: ByteArray): ByteArray = u16(type) + u16(0) + u16(1) + u16(8) + subtable
+
+    /** A lookup that replaces glyph [from] with [to]. */
+    fun single(from: Int, to: Int): ByteArray = lookup(1, u16(2) + u16(8) + u16(1) + u16(to) + u16(1) + u16(1) + u16(from))
+
+    /** A lookup that replaces glyph [from] with the glyphs [to]. */
+    fun multiple(from: Int, vararg to: Int): ByteArray =
+        lookup(2, u16(1) + u16(8) + u16(1) + u16(14) + u16(1) + u16(1) + u16(from) + u16(to.size) + cat(to.map { u16(it) }))
+
+    /** A lookup that joins the glyphs [parts] into [ligature]. */
+    fun ligature(ligature: Int, vararg parts: Int): ByteArray =
+        lookup(4, u16(1) + u16(8) + u16(1) + u16(14) + u16(1) + u16(1) + u16(parts[0]) + u16(1) + u16(4) + u16(ligature) + u16(parts.size) + cat(parts.drop(1).map { u16(it) }))
+
+    /** A lookup that kerns glyph [left]: by [other] before any glyph, and by [listed] before glyph [right]. */
+    fun classKerning(left: Int, right: Int, other: Int, listed: Int): ByteArray = lookup(
+        2, u16(2) + u16(20) + u16(4) + u16(0) + u16(26) + u16(32) + u16(1) + u16(2) + u16(other) + u16(listed) +
+            u16(1) + u16(1) + u16(left) + u16(1) + u16(left) + u16(0) + u16(1) + u16(right) + u16(1) + u16(1),
+    )
+
     /* ── CFF ── */
 
     /** A CFF number, for a DICT and for a charstring. */

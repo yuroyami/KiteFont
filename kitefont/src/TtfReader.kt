@@ -11,31 +11,34 @@ package io.github.yuroyami.kitefont
  * the parser can jump to a table by offset.
  */
 @KiteFontEngineApi
-public class TtfReader(public val bytes: ByteArray) {
+public class TtfReader internal constructor(public val bytes: ByteArray, internal val start: Int, private val end: Int) {
 
-    private var position: Int = 0
+    /** Reads all of [bytes]. */
+    public constructor(bytes: ByteArray) : this(bytes, 0, bytes.size)
 
-    public val size: Int get() = bytes.size
-    public fun pos(): Int = position
+    private var position: Int = start
+
+    public val size: Int get() = end - start
+    public fun pos(): Int = position - start
 
     public fun seek(offset: Int) {
-        if (offset < 0 || offset > bytes.size) {
-            throw FontFormatException("TTF seek out of bounds: $offset (size=${bytes.size})")
+        if (offset < 0 || offset > size) {
+            throw FontFormatException("TTF seek out of bounds: $offset (size=$size)")
         }
-        position = offset
+        position = start + offset
     }
 
     public fun skip(n: Int) {
-        seek(position + n)
+        seek(pos() + n)
     }
 
     public fun u8(): Int {
-        if (position >= bytes.size) throw FontFormatException("TTF EOF at $position")
+        if (position >= end) throw FontFormatException("TTF EOF at ${pos()}")
         return bytes[position++].toInt() and 0xFF
     }
 
     public fun s8(): Int {
-        if (position >= bytes.size) throw FontFormatException("TTF EOF at $position")
+        if (position >= end) throw FontFormatException("TTF EOF at ${pos()}")
         return bytes[position++].toInt()
     }
 
@@ -72,9 +75,19 @@ public class TtfReader(public val bytes: ByteArray) {
 
     /** Read a byte range as a fresh array without advancing position. */
     public fun slice(offset: Int, length: Int): ByteArray {
-        if (offset < 0 || length < 0 || offset > bytes.size - length) {
+        checkRange(offset, length)
+        return bytes.copyOfRange(start + offset, start + offset + length)
+    }
+
+    /** A reader of [length] bytes from [offset], whose places count from [offset]. It copies nothing. */
+    internal fun part(offset: Int, length: Int): TtfReader {
+        checkRange(offset, length)
+        return TtfReader(bytes, start + offset, start + offset + length)
+    }
+
+    private fun checkRange(offset: Int, length: Int) {
+        if (offset < 0 || length < 0 || offset > size - length) {
             throw FontFormatException("TTF slice OOB: offset=$offset length=$length")
         }
-        return bytes.copyOfRange(offset, offset + length)
     }
 }

@@ -62,6 +62,9 @@ internal object Syllables {
         }
     }
 
+    /** The most glyphs that one call of [forEach] gets, HarfBuzz's HB_MAX_SYLLABLE_LENGTH. A substitution can make a syllable longer. */
+    const val MAX_LENGTH = 64
+
     /** A set of categories, each below 64, as bits. */
     fun flags(vararg categories: Int): Long = categories.fold(0L) { m, c -> m or (1L shl c) }
 
@@ -94,12 +97,12 @@ internal object Syllables {
         }
     }
 
-    /** Calls [action] with the start and end of each syllable of [glyphs]. */
+    /** Calls [action] with the start and end of each syllable of [glyphs]. A longer one than [MAX_LENGTH] comes in parts, as in HarfBuzz. */
     inline fun forEach(glyphs: List<GsubGlyph>, action: (Int, Int) -> Unit) {
         var start = 0
         while (start < glyphs.size) {
             var end = start + 1
-            while (end < glyphs.size && glyphs[end].syllable == glyphs[start].syllable) end++
+            while (end < glyphs.size && end - start < MAX_LENGTH && glyphs[end].syllable == glyphs[start].syllable) end++
             action(start, end)
             start = end
         }

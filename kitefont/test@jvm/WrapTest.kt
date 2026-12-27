@@ -112,14 +112,16 @@ class WrapTest {
             for (line in lines) {
                 val inside = line.start > 0 && !LineBreaks.isNewline(text[line.start - 1].code)
                 assertTrue(!inside || line.text.isEmpty() && line.start == text.length || !line.text.startsWith(" ") && line.text.isNotEmpty(), "'$text' at $width: '${line.text}' at ${line.start}")
-                assertTrue(line.start >= at && text.substring(at, line.start).all { it.isWhitespace() }, "'$text' at $width: characters are lost before ${line.start}")
+                assertTrue(line.start >= at && text.substring(at, line.start).all(::drawsNothing), "'$text' at $width: characters are lost before ${line.start}")
                 assertEquals(line.text, text.substring(line.start, line.start + line.text.length))
                 assertTrue(line.width <= width || GraphemeBreaks.starts(codePoints(line.text).filter { !TextShaper.isDefaultIgnorable(it) }.toIntArray()).count { it } <= 2, "'$text': '${line.text}' is ${line.width} of $width")
                 at = line.start + line.text.length
             }
-            assertTrue(text.substring(at).all { it.isWhitespace() }, "'$text' at $width")
+            assertTrue(text.substring(at).all(::drawsNothing), "'$text' at $width")
         }
     }
+
+    private fun drawsNothing(c: Char) = c.isWhitespace() || TextShaper.isDefaultIgnorable(c.code)
 
     @Test
     fun a_long_text_wraps_soon() {

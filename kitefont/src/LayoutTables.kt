@@ -130,7 +130,7 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
     private class Carets(val start: Int, val coverage: Coverage, val glyphs: IntArray)
 
     private val carets by lazy {
-        runCatching {
+        orNull {
             table?.let {
                 val r = LayoutReader(it)
                 r.seek(8)
@@ -140,7 +140,7 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
                 val coverage = LayoutShared(r).coverage(start + r.u16())
                 Carets(start, coverage, r.u16s(r.count()))
             }
-        }.getOrNull()
+        }
     }
 
     /**
@@ -151,7 +151,7 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
         val list = carets ?: return null
         val index = list.coverage.indexOf(gid)
         val glyph = list.start + (list.glyphs.getOrNull(index) ?: return null)
-        return runCatching {
+        return orNull {
             val at = LayoutReader(table!!).at(glyph)
             if (at.count() != count) return null
             val places = at.u16s(count).map { offset ->
@@ -160,7 +160,7 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
                 value.s16()
             }
             places.sorted().toIntArray()
-        }.getOrNull()
+        }
     }
 
     /** The class of [g]. Without a class table, it comes from what the shaper knows about the glyph. */
@@ -208,7 +208,7 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
 
         public fun from(table: ByteArray?): Gdef {
             table ?: return NONE
-            return runCatching {
+            return orNull {
                 val r = LayoutReader(table)
                 r.u16()
                 val minor = r.u16()
@@ -223,7 +223,7 @@ public class Gdef internal constructor(private val glyphClasses: ClassDef?, priv
                     List(s.count(4)) { shared.coverage(markSetsOff + s.offset32()) }
                 }
                 Gdef(if (classOff == 0) null else shared.classDef(0, classOff), shared.classDef(0, markAttachOff), markSets, table)
-            }.getOrElse { NONE }
+            } ?: NONE
         }
     }
 }
@@ -244,17 +244,25 @@ internal class LayoutPlanner(private val scripts: Map<String, Script>, private v
 
     fun hasFeature(test: (String) -> Boolean): Boolean = features.any { test(it.tag) }
 
-    /** The features of [script] and [language], the required one first. A script the font lacks falls back as in HarfBuzz. */
+    /**
+     * The features of [script] and [language], the required one first. Of several features with one tag, only the first counts,
+     * besides the required one. A script the font lacks falls back as in HarfBuzz.
+     */
     fun featuresOf(script: String, language: String?): List<Feature> {
         val system = systemOf(script, language) ?: return emptyList()
-        return listOfNotNull(features.getOrNull(system.required)) + system.features.asList().mapNotNull { features.getOrNull(it) }
+        return (listOfNotNull(features.getOrNull(system.required)) + firstOfEachTag(system)).distinct()
     }
+
+    /** The features of [script] and [language] without the required one, the first of each tag. */
+    fun optionalOf(script: String, language: String?): List<Feature> = systemOf(script, language)?.let(::firstOfEachTag).orEmpty()
+
+    private fun firstOfEachTag(system: LangSys): List<Feature> = system.features.asList().mapNotNull { features.getOrNull(it) }.distinctBy { it.tag }
 
     /** The feature that a text of [script] and [language] always takes, or null when the font names none. */
     fun requiredOf(script: String, language: String?): Feature? = systemOf(script, language)?.let { features.getOrNull(it.required) }
 
     private fun systemOf(script: String, language: String?): LangSys? =
-        scriptOf(script)?.let { s -> language?.let { s.languages[it] } ?: s.default }
+        scriptOf(script)?.let { s -> language?.let { s.languages[it] } ?: s.languages["dflt"] ?: s.default }
 
     /** The lookups of every feature tagged [tag], whatever its script, in order. */
     fun lookupsOf(tag: String): List<Int> = features.filter { it.tag == tag }.flatMap { it.lookups.asList() }.distinct().sorted()
@@ -271,29 +279,32 @@ internal class LayoutPlanner(private val scripts: Map<String, Script>, private v
             }
             // Scripts can share their language systems.
             val systems = HashMap<Int, LangSys?>()
-            fun system(at: Int): LangSys? = systems.getOrPut(at) { runCatching { langSys(at) }.getOrNull() }
+            fun system(at: Int): LangSys? = systems.getOrPut(at) { orNull { langSys(at) } }
+            fun script(at: Int): Script {
+                val sr = r.at(at)
+                val default = sr.u16()
+                val languages = HashMap<String, LangSys>()
+                repeat(sr.count(6)) { val language = sr.tag(); system(at + sr.u16())?.let { languages[language] = it } }
+                return Script(if (default == 0) null else system(at + default), languages)
+            }
+            // So can tags share their script.
+            val shared = HashMap<Int, Script?>()
             val scripts = HashMap<String, Script>()
             val s = r.at(scriptList)
             repeat(s.count(6)) {
                 val tag = s.tag()
                 val at = scriptList + s.u16()
-                runCatching {
-                    val sr = r.at(at)
-                    val default = sr.u16()
-                    val languages = HashMap<String, LangSys>()
-                    repeat(sr.count(6)) { val language = sr.tag(); system(at + sr.u16())?.let { languages[language] = it } }
-                    scripts[tag] = Script(if (default == 0) null else system(at + default), languages)
-                }
+                shared.getOrPut(at) { orNull { script(at) } }?.let { scripts[tag] = it }
             }
             val f = r.at(featureList)
             val features = List(f.count(6)) {
                 val tag = f.tag()
                 val at = featureList + f.u16()
-                runCatching {
+                orNull {
                     val fr = r.at(at)
                     fr.u16() // featureParams
                     Feature(tag, fr.u16s(fr.count()))
-                }.getOrElse { Feature(tag, IntArray(0)) }
+                } ?: Feature(tag, IntArray(0))
             }
             return LayoutPlanner(scripts, features)
         }

@@ -13,8 +13,8 @@ import platform.posix.usleep
  * short spin budget the waiter yields: an empty spin on Darwin's QoS
  * scheduler can starve a lower-priority holder scheduled on the same core
  * (the failure mode that got OSSpinLock deprecated). A holder that keeps the
- * lock longer, such as an EPUB chapter layout, makes the waiter sleep in
- * short steps, so it does not burn a core for the whole layout.
+ * lock longer makes the waiter sleep in short steps, so it does not burn a
+ * core.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal actual class KiteLock actual constructor() {
@@ -64,7 +64,7 @@ internal actual class KiteLock actual constructor() {
  * A number that each thread takes from [nextThreadId] on its first call and keeps, so two live
  * threads never share one. The hash of pthread_self folded a 64-bit value to 32 bits, and two
  * threads with one hash both passed [KiteLock]'s reentrancy check and ran inside the lock together,
- * over the caches of documents, fonts and bitmaps it guards, and PdfDocument's cycle claims.
+ * over the caches that it guards.
  * 0 is reserved for "unlocked".
  */
 internal actual fun currentThreadId(): Long {

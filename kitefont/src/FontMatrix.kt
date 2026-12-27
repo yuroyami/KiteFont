@@ -25,7 +25,8 @@ internal fun unitMatrix(fontMatrix: KiteMatrix?, unitsPerEm: Int): KiteMatrix? {
     val u = unitsPerEm.toDouble()
     val g = KiteMatrix(m.a * u, m.b * u, m.c * u, m.d * u, m.e * u, m.f * u)
     val same = abs(g.a - 1) < 1e-4 && abs(g.d - 1) < 1e-4 && abs(g.b) < 1e-4 && abs(g.c) < 1e-4 && abs(g.e) < 1e-2 && abs(g.f) < 1e-2
-    return g.takeUnless { same }
+    // Numbers near the limits of a Double can overflow here.
+    return g.takeUnless { same || !(g.a + g.b + g.c + g.d + g.e + g.f).isFinite() }
 }
 
 /** This path with every point mapped through [m]. */

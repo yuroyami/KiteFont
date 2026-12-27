@@ -40,7 +40,7 @@ public class OpenTypeGpos private constructor(
     public fun kerning(left: Int, right: Int): Int {
         val glyphs = listOf(GsubGlyph(left, 0), GsubGlyph(right, 1))
         val run = Run(glyphs, Placement(IntArray(2), IntArray(2), IntArray(2)), false)
-        for (index in planner.lookupsOf("kern") + planner.lookupsOf("dist")) {
+        for (index in (planner.lookupsOf("kern") + planner.lookupsOf("dist")).distinct()) {
             val lookup = lookups.getOrNull(index) ?: continue
             if (lookup.types.any { it == PAIR }) run.apply(lookup, 0)
         }
@@ -184,8 +184,8 @@ public class OpenTypeGpos private constructor(
         private val cursive = BooleanArray(n)
         var passesZwj = true
 
-        /** What the run may spend on nested lookups and on searches, as HarfBuzz limits its operations. */
-        var budget: Long = maxOf(n * 1024L, 16_384L)
+        /** What the run may spend on subtables, rules, searches and nested lookups, as HarfBuzz limits its operations. */
+        var budget: Long = maxOf(n * 16_384L, 1_048_576L)
         private var nesting = 0
 
         private fun hidden(g: GsubGlyph): Boolean =
@@ -205,6 +205,7 @@ public class OpenTypeGpos private constructor(
         /** Applies the first subtable of [lookup] that matches at [i]; the index to go on from, or -1. */
         fun apply(lookup: Lookup, i: Int): Int {
             for (k in lookup.subtables.indices) {
+                if (--budget < 0) return -1
                 val s = lookup.subtables[k]
                 val next = when (lookup.types[k]) {
                     SINGLE -> single(s, i)
@@ -272,8 +273,6 @@ public class OpenTypeGpos private constructor(
                 }
                 2 -> {
                     val class2 = classOf(s, u16(s + 10), second)
-                    // Class 0 of the second glyph means that the pair has no rule, as in HarfBuzz.
-                    if (class2 == 0) return -1
                     val class1 = classOf(s, u16(s + 8), glyphs[i].gid)
                     val count2 = u16(s + 14)
                     if (class1 >= u16(s + 12) || class2 >= count2) return -1
@@ -501,6 +500,7 @@ public class OpenTypeGpos private constructor(
             positions[0] = i
             var p = i
             for (k in 1 until count) {
+                budget--
                 p = seek(p, 1, lookup.flag, lookup.markSet)
                 if (p < 0 || !matches(s, format, classes, u16(values + 2 * (k - 1)), glyphs[p].gid)) return null
                 positions[k] = p
@@ -511,6 +511,7 @@ public class OpenTypeGpos private constructor(
         private fun around(lookup: Lookup, s: Int, from: Int, step: Int, count: Int, format: Int, classes: Int, values: Int): Boolean {
             var p = from
             for (k in 0 until count) {
+                budget--
                 p = seek(p, step, lookup.flag, lookup.markSet)
                 if (p < 0 || !matches(s, format, classes, u16(values + 2 * k), glyphs[p].gid)) return false
             }
@@ -586,16 +587,16 @@ public class OpenTypeGpos private constructor(
         /** The GPOS table [table], or null when it has no lookup that reads. */
         public fun from(table: ByteArray?, gdef: Gdef): OpenTypeGpos? {
             table ?: return null
-            return runCatching {
+            return orNull {
                 val r = LayoutReader(table)
                 r.seek(4)
                 val scriptList = r.u16()
                 val featureList = r.u16()
                 val lookupList = r.u16()
                 val l = r.at(lookupList)
-                val lookups = l.u16s(l.count()).map { offset -> runCatching { lookup(r.at(lookupList + offset), lookupList + offset) }.getOrNull() }
+                val lookups = l.u16s(l.count()).map { offset -> orNull { lookup(r.at(lookupList + offset), lookupList + offset) } }
                 if (lookups.all { it == null }) null else OpenTypeGpos(r, LayoutPlanner.read(r, scriptList, featureList), lookups, gdef)
-            }.getOrNull()
+            }
         }
 
         private fun lookup(r: LayoutReader, base: Int): Lookup {

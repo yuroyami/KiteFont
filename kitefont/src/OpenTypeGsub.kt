@@ -46,6 +46,12 @@ public class OpenTypeGsub private constructor(
     /** True when the table has a script record tagged [tag], such as `arab` or `dev2`. */
     public fun hasScript(tag: String): Boolean = planner.hasScript(tag)
 
+    /** True when a text of [script] and [language] can take the feature [tag]. */
+    internal fun hasFeature(tag: String, script: String, language: String?): Boolean = planner.featuresOf(script, language).any { it.tag == tag }
+
+    /** The tag of the feature that a text of [script] and [language] always takes, or null. */
+    internal fun requiredFeature(script: String, language: String?): String? = planner.requiredOf(script, language)?.tag
+
     /** The lookups of every feature record tagged [tag], whatever its script, in LookupList order. */
     private fun lookupsOf(tag: String): List<Lookup> = planner.lookupsOf(tag).mapNotNull { lookups.getOrNull(it) }
 
@@ -60,6 +66,9 @@ public class OpenTypeGsub private constructor(
      * lookup whose features are all in [perSyllable] matches only inside the
      * [GsubGlyph.syllable] of the glyph it starts at, as HarfBuzz constrains the features of an
      * Indic syllable.
+     *
+     * The feature that a font requires for a language reaches every glyph. It applies in the stage that has its tag, or else
+     * in the first one.
      *
      * Matching passes over a [GsubGlyph.ignorable] glyph that does not match, as HarfBuzz
      * does, with two exceptions for the joiners. Inside the input, a ZWNJ never passes, and a
@@ -77,8 +86,14 @@ public class OpenTypeGsub private constructor(
         manualZwj: Set<String> = emptySet(),
         manualZwnj: Set<String> = emptySet(),
         budget: Budget = Budget(glyphs.size),
+    ): Unit = substitute(glyphs, script, language, stages, positional, perSyllable, manualZwj, manualZwnj, budget, required = true)
+
+    /** The other [substitute]. Without [required], a required feature whose tag is in none of [stages] does not apply. */
+    internal fun substitute(
+        glyphs: MutableList<GsubGlyph>, script: String, language: String?, stages: List<List<String>>, positional: Set<String>,
+        perSyllable: Set<String>, manualZwj: Set<String>, manualZwnj: Set<String>, budget: Budget, required: Boolean,
     ) {
-        for (step in plans.getOrMake(PlanKey(script, language, stages)) { plan(script, language, stages) }.orEmpty()) {
+        for (step in plans.getOrMake(PlanKey(script, language, stages, required)) { plan(script, language, stages, required) }.orEmpty()) {
             val tags = step.tags
             val global = tags.any { it !in positional }
             val applies: (GsubGlyph) -> Boolean =
@@ -87,7 +102,7 @@ public class OpenTypeGsub private constructor(
         }
     }
 
-    private data class PlanKey(val script: String, val language: String?, val stages: List<List<String>>)
+    private data class PlanKey(val script: String, val language: String?, val stages: List<List<String>>, val required: Boolean)
 
     /** A lookup and the features of its stage that ask for it. */
     private class Step(val lookup: Lookup, val tags: Set<String>)
@@ -95,13 +110,15 @@ public class OpenTypeGsub private constructor(
     private val plans = BoundedCache<PlanKey, List<Step>>()
 
     /** The lookups of [stages] in the order they run. */
-    private fun plan(script: String, language: String?, stages: List<List<String>>): List<Step> {
-        val active = HashMap<String, MutableList<Int>>()
-        for (f in planner.featuresOf(script, language)) active.getOrPut(f.tag) { ArrayList() } += f.lookups.asList()
-        return stages.flatMap { stage ->
+    private fun plan(script: String, language: String?, stages: List<List<String>>, anyRequired: Boolean): List<Step> {
+        val active = planner.optionalOf(script, language).associateBy { it.tag }
+        val required = planner.requiredOf(script, language)
+        val requiredStage = if (required == null) -1 else stages.indexOfFirst { required.tag in it }.let { if (it < 0 && anyRequired) 0 else it }
+        return stages.withIndex().flatMap { (k, stage) ->
             // lookup index -> the features of this stage that reference it
             val tags = HashMap<Int, MutableSet<String>>()
-            for (tag in stage) for (li in active[tag].orEmpty()) tags.getOrPut(li) { HashSet() } += tag
+            for (tag in stage) for (li in active[tag]?.lookups ?: continue) tags.getOrPut(li) { HashSet() } += tag
+            if (k == requiredStage) for (li in required!!.lookups) tags.getOrPut(li) { HashSet() } += REQUIRED
             tags.keys.sorted().mapNotNull { li -> lookups.getOrNull(li)?.let { Step(it, tags.getValue(li)) } }
         }
     }
@@ -112,15 +129,32 @@ public class OpenTypeGsub private constructor(
      * [zeroContext], a chained rule counts only when it needs no glyphs before or after its
      * input; without it, the rule counts whatever glyphs it needs around the input.
      */
-    public fun wouldSubstitute(feature: String, script: String, language: String?, gids: IntArray, zeroContext: Boolean = true): Boolean {
+    public fun wouldSubstitute(feature: String, script: String, language: String?, gids: IntArray, zeroContext: Boolean = true): Boolean =
+        wouldSubstitute(feature, script, language, gids, zeroContext, Budget(gids.size))
+
+    internal fun wouldSubstitute(feature: String, script: String, language: String?, gids: IntArray, zeroContext: Boolean, budget: Budget): Boolean {
         if (gids.isEmpty()) return false
-        val indices = planner.featuresOf(script, language).filter { it.tag == feature }.flatMap { it.lookups.asList() }
+        val indices = planner.featuresOf(script, language).filter { it.tag == feature }.flatMap { it.lookups.asList() }.distinct()
         for (li in indices) {
             val lookup = lookups.getOrNull(li) ?: continue
-            for (st in lookup.subtables) if (wouldApply(st, gids, zeroContext)) return true
+            for (st in lookup.subtables) {
+                budget.work -= 1 + rulesFor(st, gids[0])
+                if (budget.work < 0) return false
+                if (wouldApply(st, gids, zeroContext)) return true
+            }
         }
         return false
     }
+
+    /** How many rules [st] can try at the glyph [gid]. */
+    private fun rulesFor(st: Subtable, gid: Int): Int = when (st) {
+        is LigatureSubst -> st.rulesFor(gid)?.size
+        is ContextSubst.Glyphs -> st.ruleSets.getOrNull(st.coverage.indexOf(gid))?.size
+        is ContextSubst.Classes -> st.ruleSets.getOrNull(st.classes.classOf(gid))?.size
+        is ChainSubst.Glyphs -> st.ruleSets.getOrNull(st.coverage.indexOf(gid))?.size
+        is ChainSubst.Classes -> st.ruleSets.getOrNull(st.input.classOf(gid))?.size
+        else -> 0
+    } ?: 0
 
     /**
      * The form of [gid] that the feature `locl` gives a text of [script] and [language], both OpenType tags, for a
@@ -130,7 +164,7 @@ public class OpenTypeGsub private constructor(
     public fun localForm(gid: Int, script: String, language: String): Int? {
         if (!planner.hasLanguage(script, language)) return null
         val glyphs = mutableListOf(GsubGlyph(gid, 0))
-        substitute(glyphs, script, language, LOCAL_FORMS)
+        substitute(glyphs, script, language, LOCAL_FORMS, emptySet(), emptySet(), emptySet(), emptySet(), Budget(1), required = false)
         return glyphs.singleOrNull()?.gid?.takeIf { it != gid }
     }
 
@@ -169,6 +203,9 @@ public class OpenTypeGsub private constructor(
      */
     public class Budget(length: Int) {
         internal var ops: Long = maxOf(length.toLong() * 1024, 16_384L)
+
+        /** For the work of looking for matches. */
+        internal var work: Long = maxOf(length.toLong() * 16_384, 1_048_576L)
         internal val maxLength: Int = maxOf(length.toLong() * 64, 16_384L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
         /** The last ligature id, so that every ligature of the run has its own. */
@@ -195,7 +232,7 @@ public class OpenTypeGsub private constructor(
             if (lookup.type == 8) {
                 // A reverse chained lookup runs from the end, and only substitutes in place.
                 var i = glyphs.size - 1
-                while (i >= 0) {
+                while (i >= 0 && budget.work >= 0) {
                     val g = glyphs[i]
                     if (applies(g) && !skipped(g, lookup)) {
                         for (st in lookup.subtables) if (st is ReverseChainSubst && applyReverse(st, lookup, i)) break
@@ -205,7 +242,7 @@ public class OpenTypeGsub private constructor(
                 return
             }
             var i = 0
-            while (i < glyphs.size) {
+            while (i < glyphs.size && budget.work >= 0) {
                 val g = glyphs[i]
                 if (!applies(g) || skipped(g, lookup)) { i++; continue }
                 val next = applyAt(lookup, i)
@@ -217,6 +254,7 @@ public class OpenTypeGsub private constructor(
         fun applyAt(lookup: Lookup, i: Int): Int {
             if (budget.ops < 0) return -1
             for (st in lookup.subtables) {
+                if (--budget.work < 0) return -1
                 val next = when (st) {
                     is SingleSubst -> st.substitute(glyphs[i].gid)?.let { replace(i, it); i + 1 } ?: -1
                     is MultipleSubst -> applyMultiple(st, i)
@@ -256,6 +294,7 @@ public class OpenTypeGsub private constructor(
         private fun applyLigature(st: LigatureSubst, lookup: Lookup, i: Int): Int {
             val rules = st.rulesFor(glyphs[i].gid) ?: return -1
             for (rule in rules) {
+                if (--budget.work < 0) return -1
                 val positions = matchInput(lookup, i, rule.rest.size + 1) { k, g -> g.gid == rule.rest[k - 1] } ?: continue
                 ligate(lookup, positions, rule.lig)
                 return i + 1
@@ -282,9 +321,15 @@ public class OpenTypeGsub private constructor(
             var lastComponents = componentCount(first)
             var componentsSoFar = lastComponents
             val total = positions.sumOf { componentCount(glyphs[it]) }
+            val lastCluster = glyphs[last].cluster
             if (isLigature) { first.ligId = ligId; first.ligBase = true; first.ligComponents = total }
             // Marks the lookup skipped between the components stay, after the ligature, in its cluster.
             for (p in positions[0]..last) glyphs[p].cluster = first.cluster
+            // So do the other glyphs of the last character, when the font had split it.
+            if (lastCluster != first.cluster) {
+                var p = last + 1
+                while (p < glyphs.size && glyphs[p].cluster == lastCluster) glyphs[p++].cluster = first.cluster
+            }
             for (k in 1 until positions.size) {
                 for (p in positions[k - 1] + 1 until positions[k]) {
                     if (!isLigature) continue
@@ -326,6 +371,7 @@ public class OpenTypeGsub private constructor(
                 is ContextSubst.Glyphs -> {
                     val index = st.coverage.indexOf(gid).takeIf { it >= 0 } ?: return -1
                     for (rule in st.ruleSets.getOrNull(index) ?: return -1) {
+                        if (--budget.work < 0) return -1
                         val positions = matchInput(lookup, i, rule.input.size + 1) { k, g -> g.gid == rule.input[k - 1] } ?: continue
                         return applyRecords(positions, rule.records)
                     }
@@ -333,6 +379,7 @@ public class OpenTypeGsub private constructor(
                 is ContextSubst.Classes -> {
                     if (st.coverage.indexOf(gid) < 0) return -1
                     for (rule in st.ruleSets.getOrNull(st.classes.classOf(gid)) ?: return -1) {
+                        if (--budget.work < 0) return -1
                         val positions = matchInput(lookup, i, rule.input.size + 1) { k, g -> st.classes.classOf(g.gid) == rule.input[k - 1] } ?: continue
                         return applyRecords(positions, rule.records)
                     }
@@ -352,6 +399,7 @@ public class OpenTypeGsub private constructor(
                 is ChainSubst.Glyphs -> {
                     val index = st.coverage.indexOf(gid).takeIf { it >= 0 } ?: return -1
                     for (rule in st.ruleSets.getOrNull(index) ?: return -1) {
+                        if (--budget.work < 0) return -1
                         val positions = matchInput(lookup, i, rule.input.size + 1) { k, g -> g.gid == rule.input[k - 1] } ?: continue
                         if (!matchBacktrack(lookup, i, rule.backtrack.size) { k, g -> g.gid == rule.backtrack[k] }) continue
                         if (!matchLookahead(lookup, positions.last(), rule.lookahead.size) { k, g -> g.gid == rule.lookahead[k] }) continue
@@ -361,6 +409,7 @@ public class OpenTypeGsub private constructor(
                 is ChainSubst.Classes -> {
                     if (st.coverage.indexOf(gid) < 0) return -1
                     for (rule in st.ruleSets.getOrNull(st.input.classOf(gid)) ?: return -1) {
+                        if (--budget.work < 0) return -1
                         val positions = matchInput(lookup, i, rule.input.size + 1) { k, g -> st.input.classOf(g.gid) == rule.input[k - 1] } ?: continue
                         if (!matchBacktrack(lookup, i, rule.backtrack.size) { k, g -> st.backtrack.classOf(g.gid) == rule.backtrack[k] }) continue
                         if (!matchLookahead(lookup, positions.last(), rule.lookahead.size) { k, g -> st.lookahead.classOf(g.gid) == rule.lookahead[k] }) continue
@@ -392,6 +441,7 @@ public class OpenTypeGsub private constructor(
          * HarfBuzz's mask check asks.
          */
         private inline fun matchInput(lookup: Lookup, start: Int, count: Int, match: (Int, GsubGlyph) -> Boolean): IntArray? {
+            if (count > glyphs.size - start) return null
             val positions = IntArray(count)
             positions[0] = start
             var p = start
@@ -450,6 +500,7 @@ public class OpenTypeGsub private constructor(
         private inline fun seek(lookup: Lookup, from: Int, step: Int, syllable: Int, context: Boolean, matches: (GsubGlyph) -> Boolean): Int? {
             var p = from + step
             while (p in glyphs.indices) {
+                budget.work--
                 val g = glyphs[p]
                 if (!skipped(g, lookup)) {
                     val sameSyllable = !perSyllable || syllable == 0 || g.syllable == syllable
@@ -586,6 +637,9 @@ public class OpenTypeGsub private constructor(
 
         private val LOCAL_FORMS = listOf(listOf("locl"))
 
+        /** Stands for the required feature among the tags of a step. No set of positional features has it, so it reaches every glyph. */
+        private const val REQUIRED = ""
+
         private const val BASE = Gdef.BASE
         private const val LIGATURE = Gdef.LIGATURE
         private const val MARK = Gdef.MARK
@@ -596,7 +650,26 @@ public class OpenTypeGsub private constructor(
         /** The GSUB table [gsub] with the glyph classes of [gdef], or null when [gsub] cannot be read. */
         public fun from(gsub: ByteArray?, gdef: Gdef = Gdef.NONE): OpenTypeGsub? {
             gsub ?: return null
-            return runCatching { Parser(LayoutReader(gsub)).table(gdef) }.getOrNull()
+            return orNull { Parser(LayoutReader(gsub)).table(gdef) }
+        }
+
+        /**
+         * A table made of rules and not of bytes, for every script and language: each feature of [singles] with the glyphs that
+         * it replaces, and then [ligatures] under `rlig`, a lookup for each entry, by first glyph and with a lookup flag.
+         */
+        internal fun of(singles: List<Pair<String, Map<Int, Int>>>, ligatures: List<Pair<Map<Int, List<LigRule>>, Int>>, gdef: Gdef): OpenTypeGsub {
+            fun coverage(glyphs: IntArray) = Coverage(glyphs, glyphs, IntArray(glyphs.size) { it })
+            val lookups = singles.map { (_, rules) ->
+                val glyphs = rules.keys.toIntArray().apply { sort() }
+                Lookup(1, Gdef.IGNORE_MARKS, 0, listOf(SingleSubst(coverage(glyphs), 0, IntArray(glyphs.size) { rules.getValue(glyphs[it]) })))
+            } + ligatures.map { (rules, flag) ->
+                val glyphs = rules.keys.toIntArray().apply { sort() }
+                Lookup(4, flag, 0, listOf(LigatureSubst(coverage(glyphs), Array(glyphs.size) { rules.getValue(glyphs[it]) })))
+            }
+            val features = singles.mapIndexed { k, (tag, _) -> LayoutPlanner.Feature(tag, intArrayOf(k)) } +
+                LayoutPlanner.Feature("rlig", IntArray(ligatures.size) { singles.size + it })
+            val system = LayoutPlanner.LangSys(-1, IntArray(features.size) { it })
+            return OpenTypeGsub(LayoutPlanner(mapOf("DFLT" to LayoutPlanner.Script(system, emptyMap())), features), lookups, gdef)
         }
 
         /** Reads the lists of one GSUB table; a subtable it cannot read is left out, not the table. */
@@ -620,7 +693,7 @@ public class OpenTypeGsub private constructor(
             private fun lookupList(off: Int): List<Lookup?> {
                 val r = reader.at(off)
                 val offsets = r.u16s(r.count())
-                return offsets.map { runCatching { lookup(off + it) }.getOrNull() }
+                return offsets.map { orNull { lookup(off + it) } }
             }
 
             private fun lookup(off: Int): Lookup {
@@ -643,7 +716,7 @@ public class OpenTypeGsub private constructor(
                         subOff = so + er.offset32()
                         resolved = effType
                     }
-                    subtables.getOrPut(subOff * 8 + effType % 8) { runCatching { subtable(effType, subOff) }.getOrNull() }?.let { read += it }
+                    subtables.getOrPut(subOff * 8 + effType % 8) { orNull { subtable(effType, subOff) } }?.let { read += it }
                 }
                 return Lookup(if (resolved == 7) 0 else resolved, flag, markSet, read)
             }
@@ -762,22 +835,31 @@ public class OpenTypeGsub private constructor(
 }
 
 /** The GSUB table of a font for one run of text: its [language] and one [budget] go with every call. */
-internal class GsubRun(private val table: OpenTypeGsub, private val language: String?, length: Int) {
+internal class GsubRun(private val table: OpenTypeGsub, private val language: String?, length: Int, private val ligatures: Boolean = true) {
     val budget = OpenTypeGsub.Budget(length)
+
+    /** The features that the shaper of the run asks for, in all its [substitute] calls. */
+    var features: Set<String> = emptySet()
+    private var started = false
 
     fun hasScript(tag: String): Boolean = table.hasScript(tag)
 
-    val hasArabicJoining: Boolean get() = table.hasArabicJoining
+    fun hasFeature(tag: String, script: String): Boolean = table.hasFeature(tag, script, language)
 
     /** [OpenTypeGsub.substitute] in the language of the run. */
     fun substitute(
         glyphs: MutableList<GsubGlyph>, script: String, stages: List<List<String>>, positional: Set<String> = emptySet(),
         perSyllable: Set<String> = emptySet(), manualZwj: Set<String> = emptySet(), manualZwnj: Set<String> = emptySet(),
-    ) = table.substitute(glyphs, script, language, stages, positional, perSyllable, manualZwj, manualZwnj, budget)
+    ) {
+        // A required feature that the shaper does not ask for applies once, in the first stage of all.
+        val required = !started && table.requiredFeature(script, language).let { it !in features || !ligatures && (it == "liga" || it == "clig") }
+        started = true
+        table.substitute(glyphs, script, language, stages, positional, perSyllable, manualZwj, manualZwnj, budget, required)
+    }
 
     /** [OpenTypeGsub.wouldSubstitute] in the language of the run. */
     fun wouldSubstitute(feature: String, script: String, gids: IntArray, zeroContext: Boolean = true): Boolean =
-        table.wouldSubstitute(feature, script, language, gids, zeroContext)
+        table.wouldSubstitute(feature, script, language, gids, zeroContext, budget)
 }
 
 /**

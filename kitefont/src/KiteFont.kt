@@ -52,6 +52,9 @@ public class KiteFont private constructor(
         lineGap = if (usable && gap / unitsPerEm in 0.0..3.0) gap else 0.0
     }
 
+    /** The joining rules for Arabic of a font whose `GSUB` has none, see [ArabicFallback]. */
+    internal val arabicFallback: OpenTypeGsub? by lazy { ArabicFallback.table(::gidFor, gdef) }
+
     private val description by lazy {
         FontDescription(table("name"), table("OS/2"), table("post"), table("head")?.takeIf { it.size > 45 }?.let { ((it[44].toInt() and 0xFF) shl 8) or (it[45].toInt() and 0xFF) } ?: 0)
     }
@@ -103,7 +106,7 @@ public class KiteFont private constructor(
      */
     @Throws(FontFormatException::class)
     public fun subset(glyphs: Set<Int>): FontSubset {
-        if (cff != null) return CffSubsetter.subset(cff, glyphs).let { FontSubset(it.cff, FontSubset.Format.CFF, it.oldToNew) }
+        if (cff != null) return CffSubsetter.subset(cff, glyphs) { advance(it).toDouble() }.let { FontSubset(it.cff, FontSubset.Format.CFF, it.oldToNew) }
         if (!tables.hasTable("glyf")) throw FontFormatException("the font has no outlines")
         return TrueTypeSubsetter.subset(tables, glyphs).let { FontSubset(it.fontBytes, FontSubset.Format.TRUE_TYPE, it.oldToNew) }
     }
@@ -113,9 +116,15 @@ public class KiteFont private constructor(
 
     /**
      * The change of the space between the glyphs [left] and [right], from the `GPOS` or the `kern`
-     * table. [KiteShaper] applies it, and the kerning that depends on more than two glyphs.
+     * table. The `kern` table counts only for a font whose `GPOS` has no kerning for Latin text.
+     *
+     * The value holds for any script of the font. [KiteShaper] applies the kerning of the script of the text, and the kerning
+     * that depends on more than two glyphs.
      */
-    public fun kerning(left: Int, right: Int): Int = gpos?.kerning(left, right)?.takeIf { it != 0 } ?: kernTable?.between(left, right) ?: 0
+    public fun kerning(left: Int, right: Int): Int {
+        val value = gpos?.kerning(left, right) ?: 0
+        return if (value != 0 || gpos?.kerns("latn", null) == true) value else kernTable?.between(left, right) ?: 0
+    }
 
     internal fun gidFor(codePoint: Int): Int = glyphId(codePoint)
 
@@ -141,7 +150,7 @@ public class KiteFont private constructor(
         public fun parse(bytes: ByteArray, faceIndex: Int, allowCutGlyphs: Boolean): KiteFont {
             val tables = TrueTypeFont.parse(bytes, faceIndex, allowCutGlyphs)
             // The bounds of the outlines count, the glyphs are read when they are drawn.
-            val cff = if (tables.hasTable("glyf")) null else (tables.rawTable("CFF ") ?: tables.rawTable("CFF2"))?.let { CffFont.parse(it, tables.unitsPerEm) }
+            val cff = if (tables.hasTable("glyf")) null else (tables.tableReader("CFF ") ?: tables.tableReader("CFF2"))?.let { CffFont.parse(it, tables.unitsPerEm) }
             val gdef = Gdef.from(tables.optionalTable("GDEF"))
             return KiteFont(
                 tables, cff,

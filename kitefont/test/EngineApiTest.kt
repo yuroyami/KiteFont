@@ -77,11 +77,12 @@ class EngineApiTest {
 
     @Test
     fun the_program_outline_comes_before_the_font_matrix() {
-        val font = CffFont.parse(FontBuilder.cidCff(List(2) { BOX }, listOf(FontBuilder.HALF), bytes(0, 0, 0)), 1000)
+        val program = FontBuilder.cidCff(List(2) { BOX }, listOf(FontBuilder.HALF), bytes(0, 0, 0))
+        val font = CffFont.parse(program, 1000)
         assertEquals(500.0, FontBuilder.box(font.programOutline(1)).let { it.maxX - it.minX })
         assertEquals(250.0, FontBuilder.box(font.outline(1)).let { it.maxX - it.minX }, 1e-6)
         assertNull(font.programOutline(9))
-        assertEquals(2 * BOX.size, font.programBytes)
+        assertEquals(program.size, font.programBytes)
     }
 
     /** `FontMatrix` with the six [values], thousandths of an em. */

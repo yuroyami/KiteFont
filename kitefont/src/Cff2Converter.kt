@@ -104,7 +104,9 @@ public object Cff2Converter {
     }
 
     /** A charstring number: an integer in the short forms, anything else as 16.16 fixed. */
-    private fun num(out: ByteArrayBuilder, v: Double) {
+    private fun num(out: ByteArrayBuilder, number: Double) {
+        // A damaged program can compute places that are no numbers.
+        val v = if (number.isNaN()) 0.0 else number
         val r = v.roundToLong()
         if (abs(v - r) < 1e-6 && r in -32768..32767) {
             val i = r.toInt()

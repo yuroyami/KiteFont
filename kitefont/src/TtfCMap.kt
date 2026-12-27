@@ -29,8 +29,8 @@ public class TtfCMap private constructor(
     public val isEmpty: Boolean get() = subtable === EmptySubtable
 
     /**
-     * The glyph of the one-byte [code] of a symbolic font, or 0. The (3,0) subtable gives it, whose codes can
-     * start at 0xF000, or the (1,0) one in a font without a (3,0) one (ISO 32000-1, 9.6.6.4).
+     * The glyph of the one-byte [code] of a symbolic font, or 0. The (3,0) subtable gives it, whose codes can start
+     * at 0xF000, 0xF100 or 0xF200, or the (1,0) one in a font without a (3,0) one (ISO 32000-1, 9.6.6.4).
      */
     public fun glyphIdForSymbol(code: Int): Int = if (code !in 0..0xFF) 0 else (symbol ?: macRoman)?.glyphId(code) ?: 0
 
@@ -97,21 +97,16 @@ public class TtfCMap private constructor(
             // subtable instead of mapping everything to .notdef.
             // A format 14 subtable maps variation sequences beside the ordinary cmap; it is never
             // the cmap itself. The first one that reads counts.
-            val variations = records.firstNotNullOfOrNull { rec ->
-                try {
-                    val base = table.offset + rec.offset
-                    reader.seek(base)
-                    if (reader.u16() == 14) VariationSequences.parse(reader, base) else null
-                } catch (_: RuntimeException) {
-                    null
-                }
-            }
+            val variations = records.asSequence().map { it.offset }.distinct().mapNotNull { offset ->
+                val base = table.offset + offset
+                orNull { reader.seek(base); base.takeIf { reader.u16() == 14 } }
+            }.take(MAX_BROKEN).firstNotNullOfOrNull { base -> orNull { VariationSequences.parse(reader, base) } }
             val ranked = records.filter { rank(it.platform, it.encoding) < UNUSED }.sortedBy { rank(it.platform, it.encoding) }
             // Each place is read once, and a font with this many broken subtables has no more that count.
             val seen = HashMap<Int, Subtable>()
             var broken = 0
             fun read(rec: Record): Subtable = seen.getOrPut(rec.offset) {
-                if (broken >= 32) return EmptySubtable
+                if (broken >= MAX_BROKEN) return EmptySubtable
                 val base = table.offset + rec.offset
                 // A malformed offset/subtable throws while parsing; treat that like an
                 // unsupported subtable and fall through to the next candidate rather
@@ -157,6 +152,9 @@ public class TtfCMap private constructor(
         }
 
         private const val UNUSED = 10
+
+        /** Limits the work of damaged fonts. */
+        private const val MAX_BROKEN = 32
 
         private fun parseSubtable(reader: TtfReader, base: Int, format: Int): Subtable = when (format) {
             0 -> parseFormat0(reader)
@@ -363,7 +361,8 @@ public class TtfCMap private constructor(
                 if (endCount[mid] < codePoint) lo = mid + 1 else hi = mid
             }
             val i = lo
-            if (codePoint < startCount[i]) return 0
+            // A font without the closing 0xFFFF segment ends the search on a segment below the character.
+            if (codePoint !in startCount[i]..endCount[i]) return 0
             return if (idRangeOffset[i] == 0) {
                 ((codePoint + idDelta[i]) and 0xFFFF)
             } else {
@@ -491,14 +490,15 @@ public class TtfCMap private constructor(
      * Wraps a (3,0) "symbol" subtable. Symbol fonts map their glyphs into the
      * Unicode private-use range F000..F0FF, so a bare code such as 0x41 ('A') or
      * 0x20 (space) won't resolve directly. We first try the code as-is (in case
-     * the caller already passed an F0xx code), then retry with 0xF000 added for
-     * codes in the 0x00..0xFF range.
+     * the caller already passed an F0xx code), then retry a code in the 0x00..0xFF
+     * range with 0xF000, 0xF100 and 0xF200 added.
      */
     private class SymbolSubtable(private val inner: Subtable) : Subtable {
         override fun glyphId(codePoint: Int): Int {
             val direct = inner.glyphId(codePoint)
             if (direct != 0) return direct
-            if (codePoint in 0x00..0xFF) return inner.glyphId(0xF000 or codePoint)
+            if (codePoint !in 0x00..0xFF) return 0
+            for (range in 0xF000..0xF200 step 0x100) inner.glyphId(range or codePoint).let { if (it != 0) return it }
             return 0
         }
     }

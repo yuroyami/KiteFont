@@ -43,6 +43,9 @@ internal object KhmerShaper {
     /** The features of the shaper itself, which see the joiners. */
     private val OWN = POSITIONAL + setOf("pres", "abvs", "blws", "psts")
 
+    /** All features that [shape] asks for. */
+    private val FEATURES = TextShaper.EVERYWHERE + PER_SYLLABLE + OWN
+
     /**
      * The characters of the word [cps] as HarfBuzz hands them to its Khmer shaper: every
      * character decomposes as far as the font has glyphs for the parts, a split vowel into its
@@ -66,6 +69,7 @@ internal object KhmerShaper {
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
     fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+        gsub.features = FEATURES
         for ((i, g) in glyphs.withIndex()) g.shaperData = category(codePoints[i])
         gsub.substitute(glyphs, script, listOf(listOf("rvrn"), listOf("ltra", "ltrm") + TextShaper.FRACTION), TextShaper.FRACTION_SET)
         Syllables.find(glyphs, ::category, SYLLABLES, NON_KHMER_CLUSTER)
@@ -76,8 +80,8 @@ internal object KhmerShaper {
             POSITIONAL, PER_SYLLABLE, OWN, OWN,
         )
         // HarfBuzz turns liga off and clig on for Khmer.
-        val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") + if (optionalLigatures) listOf("clig") else emptyList()
-        gsub.substitute(glyphs, script, listOf(presentation), emptySet(), emptySet(), OWN, OWN)
+        val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") + TextShaper.COMMON + if (optionalLigatures) listOf("clig") else emptyList()
+        gsub.substitute(glyphs, script, listOf(presentation), emptySet(), emptySet(), OWN + TextShaper.MANUAL_JOINERS, OWN + TextShaper.MANUAL_JOINERS)
         Syllables.mergeClusters(glyphs)
     }
 
@@ -133,7 +137,7 @@ internal object KhmerShaper {
         var coengs = 0
         var i = start + 1
         while (i < end) {
-            if (category(glyphs[i]) == H && coengs <= 2 && i + 1 < end) {
+            if (category(glyphs[i]) == H && coengs < 2 && i + 1 < end) {
                 coengs++
                 // A coeng and Ro take pref and move to the start; what follows them takes cfar.
                 if (category(glyphs[i + 1]) == RA) {

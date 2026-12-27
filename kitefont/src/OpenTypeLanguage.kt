@@ -12,10 +12,12 @@ public object OpenTypeLanguage {
     public fun tagOf(bcp47: String): String? {
         val parts = bcp47.trim().replace('_', '-').lowercase().split('-')
         val primary = parts.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        if (primary == "zh") {
+        if (primary == "zh" || primary == "yue") {
             val rest = parts.drop(1)
             return when {
-                "hk" in rest || "mo" in rest -> "ZHH "
+                // The script of the tag tells more than its region.
+                "hans" in rest -> "ZHS "
+                primary == "yue" || "yue" in rest || "hk" in rest || "mo" in rest -> "ZHH "
                 "hant" in rest || "tw" in rest -> "ZHT "
                 else -> "ZHS "
             }

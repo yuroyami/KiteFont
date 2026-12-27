@@ -2,7 +2,7 @@ package io.github.yuroyami.kitefont
 
 /** What the `name`, `OS/2`, `post` and `head` tables tell about a font. A damaged table tells nothing. */
 internal class FontDescription(name: ByteArray?, private val os2: ByteArray?, private val post: ByteArray?, private val macStyle: Int) {
-    private val names = runCatching { read(name) }.getOrDefault(emptyMap())
+    private val names = orNull { read(name) } ?: emptyMap()
 
     val family: String? = name(16, 1)
     val style: String? = name(17, 2)

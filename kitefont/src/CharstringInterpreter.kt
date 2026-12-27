@@ -55,6 +55,9 @@ internal class CharstringInterpreter(
     private val regionCount: (Int) -> Int = { 0 },
     /** For CFF2: the item variation data that `blend` uses until a `vsindex` changes it. */
     private var vsindex: Int = 0,
+    /** Where the program of the glyph runs from and to in [charstring]. */
+    private val start: Int = 0,
+    private val end: Int = charstring.size,
 ) {
 
     private val pathBuilder = KitePath.Builder()
@@ -90,44 +93,50 @@ internal class CharstringInterpreter(
 
     fun interpret(): KitePath {
         if (cff2) widthSet = true
-        execute(charstring)
+        execute(charstring, start, end)
         if (broken) return KitePath.Builder().build()
         // A CFF2 glyph ends with its data. Some tools leave the endchar of a CFF glyph out too.
         if (!done) closeContour()
         return pathBuilder.build()
     }
 
-    private fun execute(cs: ByteArray) {
+    /** Subroutine [i] of [subrs]. A number that names none does nothing. */
+    private fun call(subrs: List<ByteArray>, i: Int) {
+        if (i !in subrs.indices) return
+        if (subrs is CffIndex) execute(subrs.bytes, subrs.start(i), subrs.end(i)) else subrs[i].let { execute(it, 0, it.size) }
+    }
+
+    private fun execute(cs: ByteArray, start: Int, end: Int) {
         if (done) return
         if (++depth > MAX_CALL_DEPTH + 1) { done = true; broken = true; depth--; return }
-        var i = 0
+        var i = start
         try {
-            while (i < cs.size && !done) {
+            while (i < end && !done) {
                 if (++steps > MAX_CHARSTRING_STEPS || stack.size > MAX_OPERANDS) { done = true; broken = true; return }
                 val b = cs[i].toInt() and 0xFF
                 when {
                     b in 32..246 -> { stack.addLast((b - 139).toDouble()); i++ }
                     b in 247..250 -> {
-                        if (i + 1 >= cs.size) return
+                        if (i + 1 >= end) return
                         val b1 = cs[i + 1].toInt() and 0xFF
                         stack.addLast(((b - 247) * 256 + b1 + 108).toDouble())
                         i += 2
                     }
                     b in 251..254 -> {
-                        if (i + 1 >= cs.size) return
+                        if (i + 1 >= end) return
                         val b1 = cs[i + 1].toInt() and 0xFF
                         stack.addLast((-(b - 251) * 256 - b1 - 108).toDouble())
                         i += 2
                     }
                     b == 28 -> {
-                        if (i + 2 >= cs.size) return
+                        if (i + 2 >= end) return
                         val v = ((cs[i + 1].toInt() and 0xFF) shl 8) or (cs[i + 2].toInt() and 0xFF)
                         val signed = if (v and 0x8000 != 0) v - 0x10000 else v
                         stack.addLast(signed.toDouble())
                         i += 3
                     }
                     b == 255 -> {
-                        if (i + 4 >= cs.size) return
+                        if (i + 4 >= end) return
                         val v = ((cs[i + 1].toInt() and 0xFF) shl 24) or
                             ((cs[i + 2].toInt() and 0xFF) shl 16) or
                             ((cs[i + 3].toInt() and 0xFF) shl 8) or
@@ -136,7 +145,7 @@ internal class CharstringInterpreter(
                         i += 5
                     }
                     b == 12 -> {
-                        if (i + 1 >= cs.size) return
+                        if (i + 1 >= end) return
                         val op = cs[i + 1].toInt() and 0xFF
                         i += 2
                         handleTwoByteOp(op)
@@ -170,14 +179,12 @@ internal class CharstringInterpreter(
                             10 -> {                    // callsubr
                                 if (stack.isEmpty()) { done = true; return }
                                 val idx = stack.removeLast().toInt() + subrBias(localSubrs.size)
-                                val sub = localSubrs.getOrNull(idx) ?: continue
-                                execute(sub)
+                                call(localSubrs, idx)
                             }
                             29 -> {                    // callgsubr
                                 if (stack.isEmpty()) { done = true; return }
                                 val idx = stack.removeLast().toInt() + subrBias(globalSubrs.size)
-                                val sub = globalSubrs.getOrNull(idx) ?: continue
-                                execute(sub)
+                                call(globalSubrs, idx)
                             }
                             11 -> return               // return (depth decremented in finally)
                             15 -> if (cff2) vsindex = stack.removeLastOrNull()?.toInt() ?: 0 else stack.clear()
@@ -275,8 +282,9 @@ internal class CharstringInterpreter(
         val j = stack.removeLast().toInt()
         val n = stack.removeLast().toInt()
         if (n <= 0 || n > stack.size) return
-        val items = ArrayList<Double>(n)
-        repeat(n) { items.add(0, stack.removeLast()) } // items[0]=deepest of the N
+        steps += n
+        val items = DoubleArray(n)
+        for (k in n - 1 downTo 0) items[k] = stack.removeLast() // items[0]=deepest of the N
         val shift = ((j % n) + n) % n
         // Positive J rolls toward the top: element moves up by J (with wrap).
         val rolled = DoubleArray(n)
@@ -396,6 +404,7 @@ internal class CharstringInterpreter(
             val dx3 = stack.removeFirst(); val dy3 = stack.removeFirst()
             emitCurve(dx1, dy1, dx2, dy2, dx3, dy3)
         }
+        stack.clear()
     }
 
     private fun rcurveline() {

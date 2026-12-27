@@ -59,8 +59,8 @@ public class KiteShaper(fonts: List<KiteFont>) {
      *
      * A line ends where the rules of UAX #14 let it, after a space or a hyphen or between two Chinese characters, for example. A
      * word that is wider than [width] breaks between two letters, and a line holds at least one letter. The spaces where a
-     * line ends belong to no line. A line feed always ends a line, and so does the end of [text], so that a text of no
-     * characters gives one empty line.
+     * line ends belong to no line, and neither do invisible characters between or after them. A line feed always ends a line,
+     * and so does the end of [text], so that a text of no characters gives one empty line.
      *
      * Each paragraph, a text between two line feeds, has one direction for all its lines. [options] are those of [shape].
      *
@@ -70,9 +70,12 @@ public class KiteShaper(fonts: List<KiteFont>) {
      * ```kotlin
      * val lines = shaper.wrap(text, size = 16.0, width = 300.0)
      * ```
+     *
+     * @throws IllegalArgumentException when [width] is not a number, or [size] is not a finite one.
      */
     public fun wrap(text: String, size: Double, width: Double, options: ShapeOptions.() -> Unit = {}): List<ShapedLine> {
         require(!width.isNaN()) { "the width is not a number" }
+        require(size.isFinite()) { "the size is $size" }
         val asked = ShapeOptions().apply(options)
         val out = ArrayList<ShapedLine>()
         var start = 0
@@ -90,30 +93,32 @@ public class KiteShaper(fonts: List<KiteFont>) {
         val cps = paragraph.cps
         val breaks = LineBreaks.of(cps)
         val letters = GraphemeBreaks.starts(cps)
+        // Where a line can start: at each letter, and at an invisible character after a space, which is one letter with the space.
+        val places = BooleanArray(cps.size) { letters[it] || it > 0 && TextShaper.isDefaultIgnorable(cps[it]) && isBreakingSpace(cps[it - 1]) }
         // The place after each index where a line can end, first by the rules, then between any two letters.
         val nextBreak = IntArray(cps.size + 1) { cps.size }
         val nextLetter = IntArray(cps.size + 1) { cps.size }
         for (i in cps.size - 1 downTo 0) {
-            nextBreak[i] = if (i + 1 < cps.size && letters[i + 1] && breaks[i + 1].toInt() != LineBreaks.NONE) i + 1 else nextBreak[i + 1]
+            nextBreak[i] = if (i + 1 < cps.size && places[i + 1] && breaks[i + 1].toInt() != LineBreaks.NONE) i + 1 else nextBreak[i + 1]
         }
         // The first character from each index on that can draw something.
         val nextDrawn = IntArray(cps.size + 1) { cps.size }
         for (i in cps.size - 1 downTo 0) nextDrawn[i] = if (TextShaper.isDefaultIgnorable(cps[i])) nextDrawn[i + 1] else i
         // Invisible characters get no line of their own. They stay with the letter before them, or else with the one after.
-        val cuts = letters.copyOf()
+        val cuts = places.copyOf()
         var k = 0
         while (k < cps.size) {
             val drawn = nextDrawn[k]
-            if (!letters[k] || drawn == k) { k++; continue }
+            if (!places[k] || drawn == k) { k++; continue }
             val alone = k == 0 || isBreakingSpace(cps[k - 1]) || LineBreaks.isNewline(cps[k - 1])
             for (i in k + 1 until drawn) cuts[i] = false
             if (!alone) cuts[k] = false else if (drawn < cps.size && !isBreakingSpace(cps[drawn]) && !LineBreaks.isNewline(cps[drawn])) cuts[drawn] = false
             k = drawn
         }
         for (i in cps.size - 1 downTo 0) nextLetter[i] = if (i + 1 == cps.size || cuts[i + 1]) i + 1 else nextLetter[i + 1]
-        // The end of the text before each index without the spaces at its end.
+        // The end of the text before each index without the spaces at its end, and the invisible characters after those.
         val solid = IntArray(cps.size + 1)
-        for (i in cps.indices) solid[i + 1] = if (isBreakingSpace(cps[i])) solid[i] else i + 1
+        for (i in cps.indices) solid[i + 1] = if (isBreakingSpace(cps[i]) || solid[i] < i && TextShaper.isDefaultIgnorable(cps[i])) solid[i] else i + 1
         var start = 0
         while (true) {
             // A line separator or a form feed ends a line, and the paragraph goes on.
@@ -174,6 +179,15 @@ public class KiteShaper(fonts: List<KiteFont>) {
             while (to < end && nextLetter[to] == to + 1 && isBreakingSpace(paragraph.cps[to])) to++
         }
         out += line!!
+        // Invisible characters after the space where the line ends would make a line that shows nothing.
+        if (to < end && isBreakingSpace(paragraph.cps[to - 1])) {
+            var next = to
+            while (next < end && (isBreakingSpace(paragraph.cps[next]) || TextShaper.isDefaultIgnorable(paragraph.cps[next]))) {
+                next++
+                // Before a letter, they go with the letter.
+                if (next == end || isBreakingSpace(paragraph.cps[next - 1])) to = next
+            }
+        }
         return to
     }
 
@@ -227,12 +241,14 @@ public class KiteShaper(fonts: List<KiteFont>) {
         val levels = if (cps.isEmpty()) IntArray(0) else Bidi.lineLevels(cps, paragraph.levels.copyOfRange(from, to), paragraph.level)
         for (i in cps.indices) if (cps[i] == '\t'.code || LineBreaks.isNewline(cps[i])) cps[i] = ' '.code
 
+        // Letters join by the letters around them, whatever the script and the font of those.
+        val forms = if (ArabicJoining.hasArabic(cps)) ArabicJoining.forms(cps) else null
         val logical = ArrayList<Placed>(cps.size)
         var i = 0
         while (i < cps.size) {
             var end = i + 1
             while (end < cps.size && levels[end] == levels[i] && paragraph.scripts[from + end] == paragraph.scripts[from + i]) end++
-            shapeRun(cps.copyOfRange(i, end), i, levels[i], paragraph, from + i, logical)
+            shapeRun(cps.copyOfRange(i, end), i, levels[i], forms?.copyOfRange(i, end), paragraph, from + i, logical)
             i = end
         }
         return logical
@@ -348,35 +364,36 @@ public class KiteShaper(fonts: List<KiteFont>) {
      * Shapes [run], characters of one script and one direction, into [out]. They start at [start] of the line and at [at]
      * of [paragraph].
      */
-    private fun shapeRun(run: IntArray, start: Int, level: Int, paragraph: Paragraph, at: Int, out: MutableList<Placed>) {
-        // Letters join by the letters around them, whatever the font of those.
-        val forms = if (ArabicJoining.hasArabic(run)) ArabicJoining.forms(run) else null
+    private fun shapeRun(run: IntArray, start: Int, level: Int, forms: Array<ArabicJoining.Form?>?, paragraph: Paragraph, at: Int, out: MutableList<Placed>) {
+        val script = TextShaper.scriptTags(run)
         var i = 0
         while (i < run.size) {
             val font = paragraph.fontOf[at + i]
             var end = i + 1
             while (end < run.size && paragraph.fontOf[at + end] == font) end++
-            if (i == 0 && end == run.size) shapeRun(run, run, start, level, font, forms, paragraph, out)
-            else shapeRun(run.copyOfRange(i, end), run, start + i, level, font, forms?.copyOfRange(i, end), paragraph, out)
+            val before = if (at + i == 0) -1 else paragraph.cps[at + i - 1]
+            if (i == 0 && end == run.size) shapeRun(run, script, start, level, font, forms, paragraph, before, out)
+            else shapeRun(run.copyOfRange(i, end), script, start + i, level, font, forms?.copyOfRange(i, end), paragraph, before, out)
             i = end
         }
     }
 
-    /** Shapes [run], the part of [whole] that the font of index [fontIndex] draws. */
+    /** Shapes [run], which the font of index [fontIndex] draws, in the script of the tags [scripts]. [before] is the character before it, or -1. */
     private fun shapeRun(
-        run: IntArray, whole: IntArray, start: Int, level: Int, fontIndex: Int, forms: Array<ArabicJoining.Form?>?, paragraph: Paragraph, out: MutableList<Placed>,
+        run: IntArray, scripts: List<String>, start: Int, level: Int, fontIndex: Int, forms: Array<ArabicJoining.Form?>?, paragraph: Paragraph,
+        before: Int, out: MutableList<Placed>,
     ) {
         val font = fonts[fontIndex]
         val language = paragraph.language
         val gsub = font.gsub ?: OpenTypeGsub.EMPTY
         val gpos = font.gpos
-        val script = TextShaper.script(whole, gsub)
+        val script = TextShaper.script(scripts, gsub)
         val rtl = level % 2 == 1
-        val glyphs: List<GsubGlyph> = TextShaper.shape(
+        val glyphs = TextShaper.shape(
             font, gsub, script, run, IntArray(run.size) { font.gidFor(run[it]) }, forms, paragraph.ligatures, BooleanArray(run.size) { rtl },
-            language, markFeature = gpos?.hasFeature("mark", script, language) == true,
+            language, markFeature = gpos?.hasFeature("mark", script, language) == true, before = before,
         )
-        val at = place(font, glyphs, gsub, gpos, script, language, rtl)
+        val at = TextShaper.stretch(font, glyphs, place(font, glyphs, gsub, gpos, script, language, rtl), script, rtl)
 
         // Each cluster runs to the start of the next one that has a visible glyph, and its first glyph stands for its text.
         val visible = glyphs.filterNot(::invisible)

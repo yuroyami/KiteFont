@@ -35,9 +35,10 @@ public object SfntWriter {
             if (raw.size % 4 == 0 && tag != "head") raw else raw.copyOf((raw.size + 3) and 3.inv())
         }
         val lengths = tags.map { tables.getValue(it).size }
-        val headIdx = tags.indexOf("head")
+        // A head table without room for the checksum is written as it is.
+        val headIdx = tags.indexOf("head").takeIf { it >= 0 && lengths[it] >= 12 } ?: -1
         // Zero head.checkSumAdjustment (offset 8) so table + font checksums are spec-correct.
-        if (headIdx >= 0 && data[headIdx].size >= 12) {
+        if (headIdx >= 0) {
             for (k in 8..11) data[headIdx][k] = 0
         }
 

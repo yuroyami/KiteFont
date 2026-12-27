@@ -15,12 +15,15 @@ public object TextShaper {
      * The OpenType script of the first character in [cps] that belongs to one. A script with
      * two tags, such as Devanagari, takes the tag [gsub] has; text of no script is `DFLT`.
      */
-    public fun script(cps: IntArray, gsub: OpenTypeGsub): String {
-        for (cp in cps) {
-            val tags = scriptTags(cp) ?: continue
-            return tags.firstOrNull { gsub.hasScript(it) } ?: tags.first()
-        }
-        return "DFLT"
+    public fun script(cps: IntArray, gsub: OpenTypeGsub): String = script(scriptTags(cps), gsub)
+
+    /** The tag of [tags] that [gsub] has. */
+    internal fun script(tags: List<String>, gsub: OpenTypeGsub): String = tags.firstOrNull { gsub.hasScript(it) } ?: tags.first()
+
+    /** The tags of the script of [cps], the newer one first. */
+    internal fun scriptTags(cps: IntArray): List<String> {
+        for (cp in cps) return scriptTags(cp) ?: continue
+        return listOf("DFLT")
     }
 
     /** True for a script that runs from right to left. */
@@ -34,14 +37,24 @@ public object TextShaper {
     internal fun stages(script: String, optionalLigatures: Boolean): List<List<String>> {
         val ligatures = if (optionalLigatures) listOf("liga", "clig") else emptyList()
         if (script == "arab" || script == "syrc") return listOf(
-            listOf("rvrn"), listOf("rtla") + MIRRORED + FRACTION, listOf("ccmp", "locl"),
+            listOf("rvrn"), listOf("rtla", "stch") + MIRRORED + FRACTION, listOf("ccmp", "locl"),
             listOf("isol"), listOf("fina"), listOf("fin2"), listOf("fin3"), listOf("medi"), listOf("med2"), listOf("init"),
-            listOf("rlig"), listOf("rclt", "calt"), listOf("mset") + ligatures,
+            listOf("rlig"), listOf("rclt", "calt"), listOf("mset") + ligatures + COMMON,
         )
         val direction = if (isRightToLeft(script)) "rtla" else "ltra"
         val jamo = if (script == "hang") JAMO else emptyList()
-        return listOf(listOf("rvrn"), listOf(direction) + MIRRORED + FRACTION + listOf("ccmp", "locl") + jamo + listOf("rlig", "rclt", "calt") + ligatures)
+        return listOf(listOf("rvrn"), listOf(direction) + MIRRORED + FRACTION + listOf("ccmp", "locl") + jamo + listOf("rlig", "rclt", "calt") + ligatures + COMMON)
     }
+
+    /** Features that HarfBuzz applies in GSUB too, although they are made for GPOS. They come last. */
+    internal val COMMON: List<String> = listOf("abvm", "blwm", "mark", "mkmk", "curs", "dist", "kern")
+
+    /** Those of [COMMON] for which a joiner is a glyph like any other. */
+    internal val MANUAL_JOINERS: Set<String> = setOf("mark", "mkmk")
+
+    /** The place in [stages] of the first stage after `stch` for Arabic and Syriac, and of the first one after `rlig`. */
+    private const val AFTER_STRETCH = 2
+    private const val AFTER_REQUIRED_LIGATURES = 11
 
     /** The features of the leading, vowel and trailing jamo, each of which reaches only the glyphs that list it. */
     internal val JAMO: List<String> = listOf("ljmo", "vjmo", "tjmo")
@@ -59,30 +72,49 @@ public object TextShaper {
      * Standard, 3.12, where [hasGlyph] says the font has the syllable, as HarfBuzz's Hangul
      * shaper does: a leading consonant and a vowel make an LV syllable, a trailing consonant
      * after it makes an LVT one, and so does a trailing consonant after a precomposed LV
-     * syllable. The characters that join share the source of the first. Null when nothing joins.
+     * syllable. The other way round, a syllable that the font lacks splits into its jamo when the
+     * font has them, and so does an LV syllable before a trailing consonant that it cannot join. The
+     * characters that join or split share the source of the first. Null when nothing changes.
      */
     internal fun composeHangul(cps: IntArray, hasGlyph: (Int) -> Boolean): Normalizer.Result? {
         fun isL(c: Int) = c in L_BASE until L_BASE + L_COUNT
         fun isV(c: Int) = c in V_BASE until V_BASE + V_COUNT
         fun isT(c: Int) = c in T_BASE + 1 until T_BASE + T_COUNT
-        fun isLV(c: Int) = c in S_BASE until S_BASE + S_COUNT && (c - S_BASE) % T_COUNT == 0
         val codes = ArrayList<Int>(cps.size)
         val srcs = ArrayList<Int>(cps.size)
         var changed = false
         var i = 0
         while (i < cps.size) {
             val c = cps[i]
-            if (isL(c) && i + 1 < cps.size && isV(cps[i + 1])) {
-                val lv = S_BASE + ((c - L_BASE) * V_COUNT + (cps[i + 1] - V_BASE)) * T_COUNT
+            val next = cps.getOrElse(i + 1) { 0 }
+            if (isL(c) && isV(next)) {
+                val lv = S_BASE + ((c - L_BASE) * V_COUNT + (next - V_BASE)) * T_COUNT
                 val t = cps.getOrNull(i + 2)
                 if (t != null && isT(t) && hasGlyph(lv + (t - T_BASE))) {
                     codes += lv + (t - T_BASE); srcs += i; i += 3; changed = true; continue
                 }
-                if (hasGlyph(lv)) {
+                // Before a trailing consonant that cannot join, the other two stay apart too, so that the font can join all three.
+                if ((t == null || jamoFeature(t) != "tjmo") && hasGlyph(lv)) {
                     codes += lv; srcs += i; i += 2; changed = true; continue
                 }
-            } else if (isLV(c) && i + 1 < cps.size && isT(cps[i + 1]) && hasGlyph(c + (cps[i + 1] - T_BASE))) {
-                codes += c + (cps[i + 1] - T_BASE); srcs += i; i += 2; changed = true; continue
+            } else if (c in S_BASE until S_BASE + S_COUNT) {
+                val t = (c - S_BASE) % T_COUNT
+                val takesFinal = t == 0 && jamoFeature(next) == "tjmo"
+                if (takesFinal && isT(next) && hasGlyph(c + (next - T_BASE))) {
+                    codes += c + (next - T_BASE); srcs += i; i += 2; changed = true; continue
+                }
+                val parts = ArrayList<Int>(3)
+                parts += L_BASE + (c - S_BASE) / (V_COUNT * T_COUNT)
+                parts += V_BASE + (c - S_BASE) / T_COUNT % V_COUNT
+                if (t != 0) parts += T_BASE + t
+                val whole = hasGlyph(c)
+                if ((!whole || takesFinal) && parts.all(hasGlyph)) {
+                    if (whole) parts += next
+                    for (part in parts) { codes += part; srcs += i }
+                    i += if (whole) 2 else 1
+                    changed = true
+                    continue
+                }
             }
             codes += c; srcs += i; i++
         }
@@ -105,6 +137,10 @@ public object TextShaper {
     internal val FRACTION: List<String> = listOf("frac", "numr", "dnom")
     internal val FRACTION_SET: Set<String> = FRACTION.toSet()
 
+    /** The features that each shaper of syllables asks for besides its own. */
+    internal val EVERYWHERE: Set<String> =
+        setOf("rvrn", "ltra", "rtla", "locl", "ccmp", "rlig", "rclt", "calt", "clig") + MIRRORED + FRACTION + COMMON
+
     /**
      * Shapes the characters [codePoints] of one run in [script], whose glyphs before shaping are
      * [gids]: through [IndicShaper] for the scripts of India, [KhmerShaper] for Khmer,
@@ -119,17 +155,19 @@ public object TextShaper {
      * font has a glyph for it, and the other right-to-left characters take `rtlm`, as HarfBuzz's
      * hb_ot_mirror_chars does in a right-to-left run. The left-to-right characters take `ltrm`.
      * [language] is an OpenType language system tag. Without a [markFeature] of the font, Hebrew letters
-     * with points take their presentation forms.
+     * with points take their presentation forms. [before] is the character before the run, or -1 at the start of a text.
+     *
+     * After the glyphs have their places, call [stretch] for Arabic and Syriac.
      */
     public fun shape(
         face: KiteFont, gsub: OpenTypeGsub, script: String, codePoints: IntArray, gids: IntArray,
         forms: Array<ArabicJoining.Form?>?, optionalLigatures: Boolean, rtl: BooleanArray? = null,
-        language: String? = null, markFeature: Boolean = true,
+        language: String? = null, markFeature: Boolean = true, before: Int = -1,
     ): MutableList<GsubGlyph> {
-        val run = GsubRun(gsub, language, codePoints.size)
+        val run = GsubRun(gsub, language, codePoints.size, optionalLigatures)
         val hasGlyph: (Int) -> Boolean = { face.gidFor(it) != 0 }
         val fractions = fractions(codePoints, rtl?.firstOrNull() ?: isRightToLeft(script))
-        val glyphs = ArrayList<GsubGlyph>(codePoints.size)
+        val glyphs = GapList<GsubGlyph>(codePoints.size)
         val ignorables = ArrayList<GsubGlyph>()
         var cps = codePoints
         var gs = gids
@@ -173,7 +211,7 @@ public object TextShaper {
         if (IndicShaper.handles(script, gsub)) {
             val prepared = IndicShaper.prepare(script, cps, hasGlyph)
             addPrepared(prepared)
-            IndicShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures)
+            IndicShaper.shape(run, script, glyphs, prepared.codePoints, face::gidFor, optionalLigatures, before)
         } else if (KhmerShaper.handles(script)) {
             val prepared = KhmerShaper.prepare(cps, hasGlyph)
             addPrepared(prepared)
@@ -204,31 +242,132 @@ public object TextShaper {
                     compose = if (script == "hebr" && !markFeature) ::composeHebrew else Normalizer::composition,
                 )
             }
-            // The characters and joining forms of the glyphs, for the fallback of a font with no joining features.
+            val stretches = arabic && run.hasFeature("stch", script)
+            // The characters of the glyphs, for the fallback of Thai.
             val glyphCodes = ArrayList<Int>()
-            val glyphForms = ArrayList<ArabicJoining.Form?>()
             val codes = normal?.codePoints ?: cps
             for ((j, cp) in codes.withIndex()) {
                 val source = normal?.sources?.get(j) ?: j
                 val gid = if (cp == cps[source]) gs[source] else face.gidFor(cp)
                 // A letter takes the joining form of the character it came from; a mark takes none.
-                val form = forms?.get(source)?.takeIf { ArabicJoining.type(cp) != ArabicJoining.Jt.T }
+                val form = forms?.get(source)?.takeIf { ArabicJoining.takesForm(cp) }
                 // A jamo that stays apart takes its own feature, for a font that joins them itself.
                 val jamo = if (hangul) jamoFeature(cp) else null
-                val features = form?.let { setOf(ArabicJoining.feature(it)) } ?: jamo?.let { setOf(it) } ?: emptySet()
-                add(GsubGlyph(gid, source, features, isMark(cp), ignorable(codes, j)), cp)
+                // HarfBuzz keeps `calt` away from jamo, because some fonts break the syllable there.
+                val features = form?.let { setOf(ArabicJoining.feature(it)) } ?: jamo?.let { setOf(it) } ?: if (hangul) setOf("calt") else emptySet()
+                val glyph = GsubGlyph(gid, source, features, isMark(cp), ignorable(codes, j))
+                if (stretches && (isDefaultIgnorable(cp) || isPartOfWord(cp))) glyph.shaperData = IN_WORD
+                add(glyph, cp)
                 glyphCodes += cp
-                glyphForms += form
             }
-            // A font with no init, medi or fina takes the presentation forms its cmap maps, as HarfBuzz falls back.
-            if (script == "arab" && forms != null && !gsub.hasArabicJoining) ArabicFallback.apply(glyphs, glyphCodes, glyphForms, face::gidFor)
             // A font with no GSUB for Thai takes the Private Use Area variants of its marks, as HarfBuzz falls back.
             if (script == "thai" && !gsub.hasScript("thai")) ThaiPuaFallback.apply(glyphs, glyphCodes, face::gidFor)
-            val manualZwj = if (arabic) ARABIC_MANUAL_ZWJ else emptySet()
-            run.substitute(glyphs, script, stages(script, optionalLigatures), POSITIONAL + MIRRORED + JAMO + FRACTION, manualZwj = manualZwj)
+            val plan = PLANS[(if (arabic) 0 else if (hangul) 1 else if (isRightToLeft(script)) 2 else 3) * 2 + if (optionalLigatures) 1 else 0]
+            val stages = plan.stages
+            val positional = plan.positional
+            val manualZwj = if (arabic) ARABIC_MANUAL_ZWJ else MANUAL_JOINERS
+            run.features = plan.features
+            fun substitute(some: List<List<String>>) = run.substitute(glyphs, script, some, positional, manualZwj = manualZwj, manualZwnj = MANUAL_JOINERS)
+            // A font with no init, medi or fina takes the presentation forms its cmap maps, as HarfBuzz falls back.
+            val fallback = if (script == "arab" && forms != null && !gsub.hasArabicJoining) face.arabicFallback else null
+            if (arabic) {
+                substitute(stages.subList(0, AFTER_STRETCH))
+                if (stretches) for (g in glyphs) if (g.multiplied) g.shaperData = g.shaperData or if (g.component % 2 == 1) REPEATED_PART else FIXED_PART
+                if (fallback != null) {
+                    substitute(stages.subList(AFTER_STRETCH, AFTER_REQUIRED_LIGATURES))
+                    fallback.substitute(glyphs, "DFLT", null, ArabicFallback.STAGES, POSITIONAL, budget = run.budget)
+                    substitute(stages.subList(AFTER_REQUIRED_LIGATURES, stages.size))
+                } else substitute(stages.subList(AFTER_STRETCH, stages.size))
+            } else substitute(stages)
         }
         hideIgnorables(face, ignorables)
         return glyphs
+    }
+
+    /* ─── Stretched marks (HarfBuzz's apply_stch) ──────────────────────── */
+
+    /** The bits of [GsubGlyph.shaperData] that [stretch] reads: a part of a stretched mark, and any other glyph of a word. */
+    private const val FIXED_PART = 1
+    private const val REPEATED_PART = 2
+    private const val IN_WORD = 4
+
+    /** The most glyphs of one stretched mark. */
+    private const val MAX_PARTS = 256
+
+    /** The characters that a stretched mark covers. A letter of a script with upper and lower case is not among them. */
+    private fun isPartOfWord(cp: Int): Boolean = when (GeneralCategory.of(cp)) {
+        CharCategory.UNASSIGNED, CharCategory.PRIVATE_USE, CharCategory.MODIFIER_LETTER, CharCategory.OTHER_LETTER,
+        CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK, CharCategory.NON_SPACING_MARK,
+        CharCategory.DECIMAL_DIGIT_NUMBER, CharCategory.LETTER_NUMBER, CharCategory.OTHER_NUMBER,
+        CharCategory.CURRENCY_SYMBOL, CharCategory.MODIFIER_SYMBOL, CharCategory.MATH_SYMBOL, CharCategory.OTHER_SYMBOL -> true
+        else -> false
+    }
+
+    /**
+     * Stretches a mark that goes over a whole word, such as the Syriac abbreviation mark U+070F, over the glyphs after it.
+     * The feature `stch` has split the mark into parts, and this function repeats every second part until the mark is as wide
+     * as the word.
+     *
+     * [glyphs] come from [shape] for [script] and have their places in [at], see [OpenTypeGpos.position]. The new parts go into [glyphs],
+     * and the result has the places of all glyphs. It is [at] when no mark stretches.
+     */
+    public fun stretch(face: KiteFont, glyphs: MutableList<GsubGlyph>, at: OpenTypeGpos.Placement, script: String, rightToLeft: Boolean): OpenTypeGpos.Placement {
+        fun isPart(g: GsubGlyph) = g.shaperData and (FIXED_PART or REPEATED_PART) != 0
+        // Other shapers keep their own data in the glyphs.
+        if (script != "arab" && script != "syrc" || glyphs.none(::isPart)) return at
+        val out = ArrayList<GsubGlyph>(glyphs.size)
+        val places = ArrayList<IntArray>(glyphs.size)
+        var i = 0
+        while (i < glyphs.size) {
+            if (!isPart(glyphs[i])) {
+                out += glyphs[i]
+                places += intArrayOf(at.xOffset[i], at.yOffset[i], at.advance[i])
+                i++
+                continue
+            }
+            var end = i
+            var fixed = 0L
+            var repeated = 0L
+            var repeats = 0
+            while (end < glyphs.size && isPart(glyphs[end])) {
+                val width = face.advance(glyphs[end].gid)
+                if (glyphs[end].shaperData and REPEATED_PART != 0) { repeated += width; repeats++ } else fixed += width
+                end++
+            }
+            var word = 0L
+            var k = end
+            while (k < glyphs.size && !isPart(glyphs[k]) && glyphs[k].shaperData and IN_WORD != 0) word += at.advance[k++]
+
+            // How often each part repeats, and how far the copies overlap to fit the word.
+            var room = word - fixed
+            var copies = if (room > repeated && repeated > 0) room / repeated - 1 else 0L
+            var overlap = 0L
+            val missing = room - repeated * (copies + 1)
+            if (missing <= 0) room = -missing
+            if (missing > 0 && repeats > 0) {
+                copies++
+                val excess = (copies + 1) * repeated - room
+                if (excess > 0) { overlap = excess / (copies * repeats); room = 0 }
+            }
+            copies = if (repeats == 0) 0 else minOf(copies, maxOf(0, MAX_PARTS - (end - i)) / repeats.toLong())
+
+            var x = if (rightToLeft) room / 2 else -(room / 2)
+            for (part in i until end) {
+                val g = glyphs[part]
+                val width = face.advance(g.gid)
+                for (n in 0..if (g.shaperData and REPEATED_PART != 0) copies else 0L) {
+                    val step = if (n > 0) width - overlap else width.toLong()
+                    if (rightToLeft) x -= step
+                    out += if (n == 0L) g else g.copy(g.gid)
+                    places += intArrayOf(x.toInt(), at.yOffset[part], 0)
+                    if (!rightToLeft) x += step
+                }
+            }
+            i = end
+        }
+        glyphs.clear()
+        glyphs += out
+        return OpenTypeGpos.Placement(IntArray(out.size) { places[it][0] }, IntArray(out.size) { places[it][1] }, IntArray(out.size) { places[it][2] })
     }
 
     /** When the marks of a run lose their advance. A mark is a glyph of the class [Gdef.MARK]. */
@@ -287,8 +426,8 @@ public object TextShaper {
         return u == 0x0E31 || u in 0x0E34..0x0E37 || u == 0x0E3B || u in 0x0E47..0x0E4E
     }
 
-    /** The ligating features of Arabic, for which HarfBuzz lets a ZWJ break a ligature as a ZWNJ does. */
-    private val ARABIC_MANUAL_ZWJ = setOf("rlig", "rclt", "calt")
+    /** The features for which HarfBuzz lets a ZWJ break an Arabic ligature as a ZWNJ does. */
+    private val ARABIC_MANUAL_ZWJ = POSITIONAL + MANUAL_JOINERS + setOf("ccmp", "locl", "rlig", "rclt", "calt", "liga", "clig", "mset")
 
     /**
      * The bit of [GsubGlyph.shaperData] of a glyph that draws nothing and takes no advance, such as a zero width joiner.
@@ -322,6 +461,13 @@ public object TextShaper {
             cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x206F ||
             cp in 0xFE00..0xFE0F || cp == 0xFEFF || cp in 0xFFF0..0xFFF8 ||
             cp in 0x1D173..0x1D17A || cp in 0xE0000..0xE0FFF
+
+    /** The place of the first character of [cps] after [i] that is not default ignorable, or the size of [cps]. */
+    internal fun nextVisible(cps: IntArray, i: Int): Int {
+        var next = i + 1
+        while (next < cps.size && isDefaultIgnorable(cps[next])) next++
+        return next
+    }
 
     /**
      * How a lookup passes over [cp], or null for a character it does not pass over. CGJ, the
@@ -426,6 +572,16 @@ public object TextShaper {
 
     /** The scripts whose tag is not their ISO 15924 code in lower case. */
     private val OLD_TAGS = mapOf("Hira" to "kana", "Laoo" to "lao ", "Nkoo" to "nko ", "Vaii" to "vai ", "Yiii" to "yi  ")
+
+    /** What [shape] asks of GSUB for one kind of script, made once: its [stages], all their features, and those that reach only some glyphs. */
+    private class Plan(script: String, optionalLigatures: Boolean) {
+        val stages = stages(script, optionalLigatures)
+        val features: Set<String> = stages.flatMapTo(HashSet()) { it }
+        val positional: Set<String> = POSITIONAL + MIRRORED + JAMO + FRACTION + if (script == "hang") setOf("calt") else emptySet()
+    }
+
+    /** The plans of Arabic, Korean, the other scripts from right to left, and the rest, each without and with ligatures. */
+    private val PLANS: List<Plan> = listOf("arab", "hang", "hebr", "latn").flatMap { listOf(Plan(it, false), Plan(it, true)) }
 }
 
 /** The space characters, and their widths in a font that has no glyph for them. */

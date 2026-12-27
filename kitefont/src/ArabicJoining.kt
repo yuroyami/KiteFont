@@ -51,9 +51,14 @@ public object ArabicJoining {
             state = entry.next
         }
         // A Mongolian free variation selector takes the form of the letter before it.
-        for (i in 1 until cps.size) if (cps[i] in 0x180B..0x180D || cps[i] == 0x180F) out[i] = out[i - 1]
+        for (i in 1 until cps.size) if (isMongolianSelector(cps[i])) out[i] = out[i - 1]
         return out
     }
+
+    /** True for a character that takes the form that [forms] gives it. A mark takes none, whatever form its letter has. */
+    internal fun takesForm(cp: Int): Boolean = type(cp) != Jt.T || isMongolianSelector(cp)
+
+    private fun isMongolianSelector(cp: Int): Boolean = cp in 0x180B..0x180D || cp == 0x180F
 
     /** The joining type of [cp]. */
     internal fun type(cp: Int): Jt = when (table[cp]) {

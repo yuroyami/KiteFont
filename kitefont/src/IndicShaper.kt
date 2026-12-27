@@ -132,6 +132,9 @@ internal object IndicShaper {
     /** The features HarfBuzz constrains to a syllable. */
     private val PER_SYLLABLE = OWN + setOf("locl", "ccmp")
 
+    /** All features that [shape] asks for. */
+    private val FEATURES = TextShaper.EVERYWHERE + PER_SYLLABLE
+
     /* ─── Preparing the characters (HarfBuzz's preprocess_text and normalizer) ─── */
 
     /**
@@ -149,21 +152,31 @@ internal object IndicShaper {
         val circle = config != null && hasGlyph(0x25CC)
         var i = 0
         while (i < cps.size) {
-            val rest = if (circle && cps[i] in config.block) {
-                CONFUSABLE_VOWELS[cps[i]]?.firstOrNull { r -> i + r.size < cps.size && r.indices.all { cps[i + 1 + it] == r[it] } }
+            val last = if (circle && cps[i] in config.block) {
+                CONFUSABLE_VOWELS[cps[i]]?.firstNotNullOfOrNull { lastOf(cps, i, it) }
             } else null
-            if (rest == null) { codes += cps[i]; sources += i; i++; continue }
-            for (k in 0 until rest.size) { codes += cps[i + k]; sources += i + k }
+            if (last == null) { codes += cps[i]; sources += i; i++; continue }
+            for (k in i until last) { codes += cps[k]; sources += k }
             codes += 0x25CC
-            sources += i + rest.size
-            codes += cps[i + rest.size]
-            sources += i + rest.size
-            i += rest.size + 1
+            sources += last
+            codes += cps[last]
+            sources += last
+            i = last + 1
         }
         return Normalizer.normalize(
             codes.toIntArray(), sources.toIntArray(), hasGlyph, shortCircuit = false,
             decompose = ::decomposition, compose = ::composition,
         )
+    }
+
+    /** The place of the last character of [rest] when [rest] follows the character [i], past invisible characters, or null. */
+    private fun lastOf(cps: IntArray, i: Int, rest: IntArray): Int? {
+        var at = i
+        for (cp in rest) {
+            at = TextShaper.nextVisible(cps, at)
+            if (at == cps.size || cps[at] != cp) return null
+        }
+        return at
     }
 
     /**
@@ -229,9 +242,10 @@ internal object IndicShaper {
     /**
      * Shapes the [glyphs] of one word in [script], whose characters are [codePoints] from
      * [prepare], in place. [gidFor] gives the glyph of a character, for the virama and the
-     * dotted circle.
+     * dotted circle. [before] is the character before the word, or -1.
      */
-    fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+    fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean, before: Int = -1) {
+        gsub.features = FEATURES
         val config = config(script) ?: return
         // A font without the new tag of the script shapes by the old specification.
         val oldSpec = !(script.endsWith('2') && gsub.hasScript(script))
@@ -248,11 +262,12 @@ internal object IndicShaper {
         Syllables.insertDottedCircles(glyphs, gidFor(0x25CC), BROKEN_CLUSTER, REPHA, p(DOTTED_CIRCLE, END), ::category)
         Syllables.forEach(glyphs) { start, end -> initialReordering(config, oldSpec, zeroContext, gsub, script, glyphs, start, end) }
         for (feature in BASIC) gsub.substitute(glyphs, script, listOf(listOf(feature)), POSITIONAL, PER_SYLLABLE, OWN, OWN)
-        Syllables.forEach(glyphs) { start, end -> finalReordering(config, glyphs, start, end, virama) }
+        val insideWord = before >= 0 && isWordCharacter(before)
+        Syllables.forEach(glyphs) { start, end -> finalReordering(config, glyphs, start, end, virama, insideWord) }
         // HarfBuzz turns liga off for these scripts.
-        val presentation = listOf("init", "pres", "abvs", "blws", "psts", "haln", "rlig", "rclt", "calt") +
+        val presentation = listOf("init", "pres", "abvs", "blws", "psts", "haln", "rlig", "rclt", "calt") + TextShaper.COMMON +
             if (optionalLigatures) listOf("clig") else emptyList()
-        gsub.substitute(glyphs, script, listOf(presentation), POSITIONAL, PER_SYLLABLE, OWN, OWN)
+        gsub.substitute(glyphs, script, listOf(presentation), POSITIONAL, PER_SYLLABLE, OWN + TextShaper.MANUAL_JOINERS, OWN + TextShaper.MANUAL_JOINERS)
 
         // A reordered syllable is one cluster, so its first glyph carries the whole text of it.
         Syllables.mergeClusters(glyphs)
@@ -642,7 +657,7 @@ internal object IndicShaper {
 
     /* ─── Final reordering (HarfBuzz's final_reordering_syllable_indic) ─────── */
 
-    private fun finalReordering(config: Config, glyphs: MutableList<GsubGlyph>, start: Int, end: Int, virama: Int) {
+    private fun finalReordering(config: Config, glyphs: MutableList<GsubGlyph>, start: Int, end: Int, virama: Int, insideWord: Boolean) {
         // A virama that a multiple substitution split out of a ligature is a virama again.
         if (virama > 0) {
             for (i in start until end) {
@@ -748,7 +763,7 @@ internal object IndicShaper {
         }
 
         // A left matra at the start of a word takes init.
-        if (position(glyphs[start]) == PRE_M && (start == 0 || glyphs[start - 1].shaperData and WORD_CHARACTER == 0)) {
+        if (position(glyphs[start]) == PRE_M && (if (start == 0) !insideWord else glyphs[start - 1].shaperData and WORD_CHARACTER == 0)) {
             glyphs[start].features += "init"
         }
     }

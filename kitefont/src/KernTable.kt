@@ -11,7 +11,7 @@ public class KernTable private constructor(private val pairs: Map<Int, Int>) {
         public fun from(table: ByteArray?): KernTable? {
             table ?: return null
             val pairs = HashMap<Int, Int>()
-            runCatching {
+            orNull {
                 val r = LayoutReader(table)
                 r.u16() // version
                 var at = 4
@@ -30,7 +30,7 @@ public class KernTable private constructor(private val pairs: Map<Int, Int>) {
                             pairs[pair] = if (coverage and 0x8 != 0) value else (pairs[pair] ?: 0) + value
                         }
                     }
-                    if (length < 6) return@runCatching
+                    if (length < 6) return@orNull
                     at += length
                 }
             }

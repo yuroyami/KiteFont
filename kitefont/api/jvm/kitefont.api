@@ -84,7 +84,8 @@ public final class io/github/yuroyami/kitefont/CffFont$Companion {
 
 public final class io/github/yuroyami/kitefont/CffSubsetter {
 	public static final field INSTANCE Lio/github/yuroyami/kitefont/CffSubsetter;
-	public final fun subset (Lio/github/yuroyami/kitefont/CffFont;Ljava/util/Set;)Lio/github/yuroyami/kitefont/CffSubsetter$Subset;
+	public final fun subset (Lio/github/yuroyami/kitefont/CffFont;Ljava/util/Set;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kitefont/CffSubsetter$Subset;
+	public static synthetic fun subset$default (Lio/github/yuroyami/kitefont/CffSubsetter;Lio/github/yuroyami/kitefont/CffFont;Ljava/util/Set;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kitefont/CffSubsetter$Subset;
 }
 
 public final class io/github/yuroyami/kitefont/CffSubsetter$Subset {
@@ -450,8 +451,9 @@ public final class io/github/yuroyami/kitefont/TextShaper {
 	public final fun isMark (I)Z
 	public final fun markAdvance (Ljava/lang/String;Lio/github/yuroyami/kitefont/OpenTypeGsub;)Lio/github/yuroyami/kitefont/TextShaper$MarkAdvance;
 	public final fun script ([ILio/github/yuroyami/kitefont/OpenTypeGsub;)Ljava/lang/String;
-	public final fun shape (Lio/github/yuroyami/kitefont/KiteFont;Lio/github/yuroyami/kitefont/OpenTypeGsub;Ljava/lang/String;[I[I[Lio/github/yuroyami/kitefont/ArabicJoining$Form;Z[ZLjava/lang/String;Z)Ljava/util/List;
-	public static synthetic fun shape$default (Lio/github/yuroyami/kitefont/TextShaper;Lio/github/yuroyami/kitefont/KiteFont;Lio/github/yuroyami/kitefont/OpenTypeGsub;Ljava/lang/String;[I[I[Lio/github/yuroyami/kitefont/ArabicJoining$Form;Z[ZLjava/lang/String;ZILjava/lang/Object;)Ljava/util/List;
+	public final fun shape (Lio/github/yuroyami/kitefont/KiteFont;Lio/github/yuroyami/kitefont/OpenTypeGsub;Ljava/lang/String;[I[I[Lio/github/yuroyami/kitefont/ArabicJoining$Form;Z[ZLjava/lang/String;ZI)Ljava/util/List;
+	public static synthetic fun shape$default (Lio/github/yuroyami/kitefont/TextShaper;Lio/github/yuroyami/kitefont/KiteFont;Lio/github/yuroyami/kitefont/OpenTypeGsub;Ljava/lang/String;[I[I[Lio/github/yuroyami/kitefont/ArabicJoining$Form;Z[ZLjava/lang/String;ZIILjava/lang/Object;)Ljava/util/List;
+	public final fun stretch (Lio/github/yuroyami/kitefont/KiteFont;Ljava/util/List;Lio/github/yuroyami/kitefont/OpenTypeGpos$Placement;Ljava/lang/String;Z)Lio/github/yuroyami/kitefont/OpenTypeGpos$Placement;
 }
 
 public final class io/github/yuroyami/kitefont/TextShaper$MarkAdvance : java/lang/Enum {

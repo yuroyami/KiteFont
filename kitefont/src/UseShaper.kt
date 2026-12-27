@@ -63,6 +63,9 @@ internal object UseShaper {
     private const val HR = 55
     private const val RK = 56
 
+    /** A space, which forms a cluster of its own. */
+    private const val SP = 57
+
     /** Set in [GsubGlyph.shaperData] for a character of general category Mn, Mc or Me. */
     private const val UNICODE_MARK = 1 shl 16
 
@@ -104,12 +107,13 @@ internal object UseShaper {
         val confusable = CONFUSABLE_VOWELS[script]?.takeIf { hasGlyph(0x25CC) }
         var i = 0
         while (i < cps.size) {
-            val lasts = if (confusable != null && i + 1 < cps.size) confusable[cps[i]] else null
-            if (lasts != null && cps[i + 1] in lasts) {
-                codes += cps[i]; sources += i
-                codes += 0x25CC; sources += i + 1
-                codes += cps[i + 1]; sources += i + 1
-                i += 2
+            val lasts = confusable?.get(cps[i])
+            val next = if (lasts == null) cps.size else TextShaper.nextVisible(cps, i)
+            if (lasts != null && next < cps.size && cps[next] in lasts) {
+                for (k in i until next) { codes += cps[k]; sources += k }
+                codes += 0x25CC; sources += next
+                codes += cps[next]; sources += next
+                i = next + 1
                 continue
             }
             codes += cps[i]; sources += i
@@ -158,6 +162,7 @@ internal object UseShaper {
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
     fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean, joining: Array<ArabicJoining.Form?>?) {
+        gsub.features = FEATURES
         for ((i, g) in glyphs.withIndex()) {
             g.shaperData = category(codePoints[i]) or (if (Normalizer.isMark(codePoints[i])) UNICODE_MARK else 0)
         }
@@ -166,7 +171,7 @@ internal object UseShaper {
             // [joining] also knows the letters around the run, which another font draws.
             val forms = joining ?: ArabicJoining.forms(codePoints)
             for ((i, g) in glyphs.withIndex()) {
-                val form = if (joining == null) forms[i] else forms[g.cluster].takeIf { ArabicJoining.type(codePoints[i]) != ArabicJoining.Jt.T }
+                val form = if (joining == null) forms[i] else forms[g.cluster].takeIf { ArabicJoining.takesForm(codePoints[i]) }
                 if (form != null && form.ordinal <= ArabicJoining.Form.FINA.ordinal) g.features += ArabicJoining.feature(form)
             }
         }
@@ -207,9 +212,9 @@ internal object UseShaper {
         Syllables.forEach(glyphs) { start, end -> reorder(glyphs, start, end) }
 
         gsub.substitute(glyphs, script, listOf(listOf("isol", "init", "medi", "fina")), POSITIONAL)
-        val presentation = listOf("abvs", "blws", "haln", "pres", "psts", "rlig", "rclt", "calt") +
+        val presentation = listOf("abvs", "blws", "haln", "pres", "psts", "rlig", "rclt", "calt") + TextShaper.COMMON +
             if (optionalLigatures) listOf("liga", "clig") else emptyList()
-        gsub.substitute(glyphs, script, listOf(presentation), manualZwj = MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, listOf(presentation), manualZwj = MANUAL_ZWJ + TextShaper.MANUAL_JOINERS, manualZwnj = TextShaper.MANUAL_JOINERS)
         Syllables.mergeClusters(glyphs)
     }
 
@@ -223,6 +228,9 @@ internal object UseShaper {
     private val MANUAL_ZWJ = setOf(
         "akhn", "rphf", "pref", "rkrf", "abvf", "blwf", "half", "pstf", "vatu", "cjct", "abvs", "blws", "haln", "pres", "psts",
     )
+
+    /** All features that [shape] asks for. */
+    private val FEATURES = TextShaper.EVERYWHERE + "liga" + POSITIONAL + PER_SYLLABLE + MANUAL_ZWJ
 
     private fun category(g: GsubGlyph): Int = g.shaperData and 0xFF
     private fun setCategory(g: GsubGlyph, cat: Int) { g.shaperData = (g.shaperData and 0xFF.inv()) or cat }
@@ -255,7 +263,7 @@ internal object UseShaper {
     private val TOPOGRAPHICAL = setOf("isol", "init", "medi", "fina")
 
     /** The USE category of [cp], from HarfBuzz's table for Unicode 17. */
-    private fun category(cp: Int): Int = table[cp]
+    private fun category(cp: Int): Int = table[cp].let { if (it == O && (Spaces.isSpace(cp) || cp == 0x1680)) SP else it }
 
     private val table by lazy { PackedRuns(CATEGORIES) }
 

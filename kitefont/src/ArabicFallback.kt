@@ -3,51 +3,60 @@ package io.github.yuroyami.kitefont
 /**
  * The Arabic fallback for a font with no joining features: each letter takes the glyph of
  * its presentation form that the font maps in its cmap, Arabic Presentation Forms-A and -B
- * (U+FB50 to U+FDFF, U+FE70 to U+FEFF), and lam with alef takes the lam-alef ligature, as
- * HarfBuzz's `hb-ot-shaper-arabic-fallback` builds its lookups from the same characters.
+ * (U+FB50 to U+FDFF, U+FE70 to U+FEFF), and some letters and marks join into the ligatures
+ * of those blocks, such as lam with alef. HarfBuzz's `hb-ot-shaper-arabic-fallback` builds
+ * the same lookups from the same characters.
  */
 internal object ArabicFallback {
 
-    /**
-     * Applies the fallback to [glyphs], whose characters are [cps] and whose joining forms
-     * [forms] gives by glyph index. A form the font has no glyph for keeps the letter's own glyph.
-     */
-    fun apply(glyphs: MutableList<GsubGlyph>, cps: List<Int>, forms: List<ArabicJoining.Form?>, gidFor: (Int) -> Int) {
-        val codes = cps.toMutableList()
-        val shapes = forms.toMutableList()
-        var i = 0
-        while (i < glyphs.size) {
-            val cp = codes[i]
-            val form = shapes[i]
-            // Lam and an alef make one glyph: isolated after an initial lam, final after a medial one.
-            if (cp == LAM && (form == ArabicJoining.Form.INIT || form == ArabicJoining.Form.MEDI) && i + 1 < glyphs.size && codes[i + 1] in ALEFS) {
-                val ligature = ligatures[key(codes[i + 1], if (form == ArabicJoining.Form.INIT) 'S' else 'F')]
-                val gid = ligature?.let(gidFor) ?: 0
-                if (gid != 0) {
-                    glyphs[i].gid = gid
-                    glyphs.removeAt(i + 1)
-                    codes.removeAt(i + 1)
-                    shapes.removeAt(i + 1)
-                    i++
-                    continue
-                }
+    /** The stages of [table]. The joining forms reach only the letters that take them. */
+    val STAGES: List<List<String>> = listOf(listOf("init"), listOf("medi"), listOf("fina"), listOf("isol"), listOf("rlig"))
+
+    /** The lookups for a font that maps characters with [gidFor], or null when it has none of the presentation forms. */
+    fun table(gidFor: (Int) -> Int, gdef: Gdef): OpenTypeGsub? {
+        val forms = listOf("init" to 'I', "medi" to 'M', "fina" to 'F', "isol" to 'S').map { (feature, form) ->
+            val rules = HashMap<Int, Int>()
+            for ((key, presentation) in singles) {
+                if ((key and 0xFF).toInt() != form.code) continue
+                val from = gidFor((key ushr 8).toInt())
+                val to = gidFor(presentation)
+                if (from != 0 && to != 0 && from != to && from !in rules) rules[from] = to
             }
-            val letter = when (form) {
-                ArabicJoining.Form.ISOL -> 'S'
-                ArabicJoining.Form.INIT -> 'I'
-                ArabicJoining.Form.MEDI -> 'M'
-                ArabicJoining.Form.FINA -> 'F'
-                else -> null
-            }
-            val presentation = letter?.let { singles[key(cp, it)] }
-            val gid = presentation?.let(gidFor) ?: 0
-            if (gid != 0) glyphs[i].gid = gid
-            i++
+            feature to rules
         }
+        val ligatures = listOf(THREE_LETTERS, TWO_LETTERS, MARKS).map { ligatures(it, gidFor) }
+        if (forms.all { it.second.isEmpty() } && ligatures.all { it.isEmpty() }) return null
+        // The ligatures of letters pass over the marks between them.
+        return OpenTypeGsub.of(forms, ligatures.mapIndexed { k, rules -> rules to if (k < 2) Gdef.IGNORE_MARKS else 0 }, gdef)
     }
 
-    private const val LAM = 0x0644
-    private val ALEFS = setOf(0x0622, 0x0623, 0x0625, 0x0627)
+    /** The ligature rules of [table] that the font has all glyphs for, by their first glyph. */
+    private fun ligatures(table: String, gidFor: (Int) -> Int): Map<Int, List<OpenTypeGsub.LigRule>> {
+        val out = HashMap<Int, MutableList<OpenTypeGsub.LigRule>>()
+        for (rule in table.split(' ')) {
+            val glyphs = rule.chunked(4).map { gidFor(it.toInt(16)) }
+            if (0 in glyphs) continue
+            out.getOrPut(glyphs[0]) { ArrayList() } += OpenTypeGsub.LigRule(glyphs.subList(1, glyphs.size - 1).toIntArray(), glyphs.last())
+        }
+        return out
+    }
+
+    /** Ligatures of three letters, as HarfBuzz lists them: the presentation forms that join, and the ligature. */
+    private const val THREE_LETTERS = "FEDFFEE4FEA4FD88 FEDFFEE0FEEAF201 FEDFFEE4FEA0F211"
+
+    /** Ligatures of two letters, in the same way. */
+    private const val TWO_LETTERS =
+        "FE91FEE2FC08 FE91FEE4FC9F FE91FEA0FC9C FE91FEA4FC9D FE91FEA8FC9E FE92FEAEFC6A FE92FEE6FC6D FE92FEF2FC6F " +
+        "FE97FEE2FC0E FE97FEE4FCA4 FE97FEA0FCA1 FE97FEA4FCA2 FE97FEA8FCA3 FE98FEAEFC70 FE98FEE6FC73 FE98FEF2FC75 " +
+        "FE9BFEE2FC12 FE9FFEE4FCA8 FEA3FEE4FCAA FEA7FEE4FCAC FEB3FEE4FCB0 FEB7FEE4FD30 FED3FEF2FC32 FEDFFE9EFC3F " +
+        "FEDFFEA0FCC9 FEDFFEA2FC40 FEDFFEA4FCCA FEDFFEA6FC41 FEDFFEA8FCCB FEDFFEE2FC42 FEDFFEE4FCCC FEDFFEF0FC43 " +
+        "FEDFFEF2FC44 FEDFFEECFCCD FEDFFE82FEF5 FEDFFE84FEF7 FEDFFE88FEF9 FEDFFE8EFEFB FEE0FEF0FC86 FEE0FE82FEF6 " +
+        "FEE0FE84FEF8 FEE0FE88FEFA FEE0FE8EFEFC FEE3FEA0FCCE FEE3FEA4FCCF FEE3FEA8FCD0 FEE3FEE4FCD1 FEE7FEE2FC4E " +
+        "FEE7FEE4FCD5 FEE7FEA0FCD2 FEE7FEA4FCD3 FEE8FEF2FC8F FEF3FEA0FCDA FEF3FEA4FCDB FEF3FEA8FCDC FEF3FEE4FCDD " +
+        "FEF4FEAEFC91 FEF4FEE6FC94"
+
+    /** Ligatures of shadda and a vowel mark. */
+    private const val MARKS = "0651064CFC5E 0651064EFC60 0651064FFC61 06510650FC62 0651064BF2EE"
 
     private fun key(cp: Int, form: Char): Long = (cp.toLong() shl 8) or form.code.toLong()
 
@@ -86,7 +95,4 @@ internal object ArabicFallback {
             "06CCIFBFE 06CCMFBFF 06CCSFBFC 06D0FFBE5 06D0IFBE6 06D0MFBE7 06D0SFBE4 06D2FFBAF 06D2SFBAE 06D3FFBB1 06D3SFBB0 ",
         )
     }
-
-    /** The lam-alef ligatures: the alef, S or F, and the ligature (U+FEF5 to U+FEFC). */
-    private val ligatures: Map<Long, Int> by lazy { parse("0622FFEF6 0622SFEF5 0623FFEF8 0623SFEF7 0625FFEFA 0625SFEF9 0627FFEFC 0627SFEFB") }
 }

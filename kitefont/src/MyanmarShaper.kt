@@ -67,6 +67,9 @@ internal object MyanmarShaper {
     /** The features of the shaper itself, which see a ZWJ. */
     private val MANUAL_ZWJ = setOf("rphf", "pref", "blwf", "pstf", "pres", "abvs", "blws", "psts")
 
+    /** All features that [shape] asks for. */
+    private val FEATURES = TextShaper.EVERYWHERE + "liga" + PER_SYLLABLE + MANUAL_ZWJ
+
     /**
      * The characters of the word [cps] as HarfBuzz hands them to its Myanmar shaper: every
      * character decomposes as far as the font has glyphs for the parts, the marks go into
@@ -80,6 +83,7 @@ internal object MyanmarShaper {
      * place. [gidFor] gives the glyph of a character, for the dotted circle.
      */
     fun shape(gsub: GsubRun, script: String, glyphs: MutableList<GsubGlyph>, codePoints: IntArray, gidFor: (Int) -> Int, optionalLigatures: Boolean) {
+        gsub.features = FEATURES
         for ((i, g) in glyphs.withIndex()) g.shaperData = category(codePoints[i])
         gsub.substitute(glyphs, script, listOf(listOf("rvrn"), listOf("ltra", "ltrm") + TextShaper.FRACTION), TextShaper.FRACTION_SET)
         Syllables.find(glyphs, ::category, SYLLABLES, NON_MYANMAR_CLUSTER)
@@ -89,9 +93,9 @@ internal object MyanmarShaper {
         for (feature in listOf("rphf", "pref", "blwf", "pstf")) {
             gsub.substitute(glyphs, script, listOf(listOf(feature)), perSyllable = PER_SYLLABLE, manualZwj = MANUAL_ZWJ)
         }
-        val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") +
+        val presentation = listOf("pres", "abvs", "blws", "psts", "rlig", "rclt", "calt") + TextShaper.COMMON +
             if (optionalLigatures) listOf("liga", "clig") else emptyList()
-        gsub.substitute(glyphs, script, listOf(presentation), manualZwj = MANUAL_ZWJ)
+        gsub.substitute(glyphs, script, listOf(presentation), manualZwj = MANUAL_ZWJ + TextShaper.MANUAL_JOINERS, manualZwnj = TextShaper.MANUAL_JOINERS)
         Syllables.mergeClusters(glyphs)
     }
 
@@ -102,7 +106,7 @@ internal object MyanmarShaper {
     /** The Myanmar category of [cp], from HarfBuzz's table for Unicode 17. */
     private fun category(cp: Int): Int = when (cp) {
         0x002D, in 0x0030..0x0039, 0x00A0, 0x00D7, in 0x1040..0x104B, in 0x1090..0x1099, in 0x2010..0x2015, 0x2022, in 0x25FB..0x25FE,
-        in 0xA9F0..0xA9F9, in 0xAA74..0xAA76 -> GB
+        in 0xA9F0..0xA9F9, in 0xAA74..0xAA76, in 0x116D0..0x116E3 -> GB
         in 0x1000..0x1003, in 0x1005..0x101A, in 0x101C..0x1020, 0x103F, 0x104E, 0x1050, 0x1051, in 0x105B..0x105D, 0x1061,
         0x1065, 0x1066, in 0x106E..0x1070, in 0x1075..0x1081, 0x108E, in 0xA9E0..0xA9E4, in 0xA9E7..0xA9EF,
         in 0xA9FA..0xA9FE, in 0xAA60..0xAA6F, in 0xAA71..0xAA73, 0xAA7A, 0xAA7E, 0xAA7F -> C

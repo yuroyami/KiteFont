@@ -4,7 +4,7 @@ import java.lang.management.ManagementFactory
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
-/** Parsing a font does not copy its glyph table. */
+/** Parsing a font does not copy its glyphs. */
 class ParseCopiesTest {
 
     private fun u16(v: Int) = byteArrayOf((v shr 8).toByte(), v.toByte())
@@ -48,5 +48,14 @@ class ParseCopiesTest {
         KiteFont.parse(font(16))
         val used = allocated { KiteFont.parse(bytes) }
         assertTrue(used < glyfSize / 2, "parsing a font of ${bytes.size} bytes allocated $used bytes")
+    }
+
+    @Test
+    fun parsingAllocatesLessThanTheGlyphPrograms() {
+        fun program(glyphs: Int) = FontBuilder.otf(FontBuilder.cff(List(glyphs) { ByteArray(4000) + 14 }), glyphs)
+        val bytes = program(2000)
+        KiteFont.parse(program(2))
+        val used = allocated { KiteFont.parse(bytes) }
+        assertTrue(used < bytes.size / 2, "parsing a font of ${bytes.size} bytes allocated $used bytes")
     }
 }

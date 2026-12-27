@@ -25,24 +25,36 @@ public object TrueTypeSubsetter {
     /** The new font, and the new id of each glyph that it keeps. */
     public class Subset internal constructor(public val fontBytes: ByteArray, public val oldToNew: Map<Int, Int>)
 
+    /**
+     * Subset [font] to [usedGids].
+     *
+     * @throws FontFormatException when the font is too damaged to subset.
+     */
+    @Throws(FontFormatException::class)
     public fun subset(font: TrueTypeFont, usedGids: Set<Int>): Subset {
         require(font.hasTable("glyf")) { "the font has no TrueType outlines" }
         // 1. Transitive glyph closure, always including .notdef (gid 0). Gid 0 is
         //    queued like any other seed (not pre-added to the closure) so that its
         //    own composite children, if .notdef is a composite glyph, are pulled
         //    in transitively too.
-        val closure = HashSet<Int>()
+        val closure = HashMap<Int, ByteArray>()
+        // Limits the work of damaged fonts.
+        var room = 16L * font.programBytes + (1 shl 20)
         val work = ArrayDeque<Int>()
         work.addLast(0)
         usedGids.forEach { work.addLast(it) }
         while (work.isNotEmpty()) {
             val g = work.removeLast()
-            if (g < 0 || g >= font.numGlyphs || !closure.add(g)) continue
-            for (child in font.compositeChildGids(g)) work.addLast(child)
+            if (g < 0 || g >= font.numGlyphs || g in closure) continue
+            val bytes = font.glyfBytes(g)
+            closure[g] = bytes
+            room -= bytes.size
+            if (room < 0) throw FontFormatException("the glyphs are damaged")
+            for (child in font.compositeChildGids(bytes)) if (child !in closure) work.addLast(child)
         }
 
         // 2. Dense renumber in ascending original-id order (stable new ids).
-        val oldGids = closure.toIntArray()
+        val oldGids = closure.keys.toIntArray()
         oldGids.sort()
         val numGlyphs = oldGids.size
         val oldToNew = HashMap<Int, Int>(numGlyphs * 2)
@@ -53,7 +65,7 @@ public object TrueTypeSubsetter {
         val loca = IntArray(numGlyphs + 1)
         for (i in 0 until numGlyphs) {
             loca[i] = glyf.size()
-            val bytes = font.glyfBytes(oldGids[i])
+            val bytes = closure.getValue(oldGids[i])
             if (bytes.isNotEmpty()) {
                 glyf.append(if (isComposite(bytes)) patchComposite(bytes, oldToNew) else bytes)
                 if (glyf.size() % 2 != 0) glyf.append(0)   // word-align each glyph
@@ -65,25 +77,23 @@ public object TrueTypeSubsetter {
         for (off in loca) locaBytes.appendU32BE(off)
 
         // 4. hmtx with a full hMetric per subset glyph (advance + lsb from original).
-        val numH = font.hhea.numberOfHMetrics
-        val hmtxRaw = font.rawTable("hmtx")
         val hmtx = ByteArrayBuilder(numGlyphs * 4)
         for (i in 0 until numGlyphs) {
             hmtx.appendU16BE(font.advanceWidth(oldGids[i]) and 0xFFFF)
-            hmtx.appendU16BE(leftSideBearing(hmtxRaw, numH, oldGids[i]) and 0xFFFF)
+            hmtx.appendU16BE(leftSideBearing(font, oldGids[i], closure.getValue(oldGids[i])) and 0xFFFF)
         }
 
         // 5. Copy head/maxp/hhea and patch the fields the subset changes.
-        val head = font.rawTable("head")!!.copyOf()
+        val head = patchable(font, "head", 54)
         u16(head, 50, 1)                       // indexToLocFormat = long
         // The other maxp v1.0 stats (maxPoints, maxContours, maxComposite*, etc.)
         // are copied verbatim. They were computed over the FULL font, so they are
         // upper bounds for any subset of it. A rasteriser sizing scratch buffers
         // from them over-allocates at worst, never under-allocates. Only numGlyphs
         // must shrink to stay consistent with loca/glyf; we patch just that.
-        val maxp = font.rawTable("maxp")!!.copyOf()
+        val maxp = patchable(font, "maxp", 6)
         u16(maxp, 4, numGlyphs)                // maxp.numGlyphs
-        val hhea = font.rawTable("hhea")!!.copyOf()
+        val hhea = patchable(font, "hhea", 36)
         u16(hhea, 34, numGlyphs)               // hhea.numberOfHMetrics
 
         val out = linkedMapOf(
@@ -99,6 +109,10 @@ public object TrueTypeSubsetter {
 
         return Subset(SfntWriter.assemble(out), oldToNew)
     }
+
+    /** A copy of the table [tag], which has to hold [size] bytes. */
+    private fun patchable(font: TrueTypeFont, tag: String, size: Int): ByteArray =
+        font.rawTable(tag)?.takeIf { it.size >= size } ?: throw FontFormatException("the $tag table is too short")
 
     private fun isComposite(b: ByteArray): Boolean =
         b.size >= 2 && (((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)).toShort() < 0
@@ -128,13 +142,9 @@ public object TrueTypeSubsetter {
         return b
     }
 
-    /** left-side bearing for [gid] from a raw `hmtx` table ([numH] long hMetrics). */
-    private fun leftSideBearing(hmtx: ByteArray?, numH: Int, gid: Int): Int {
-        if (hmtx == null) return 0
-        val pos = if (gid < numH) gid * 4 + 2 else numH * 4 + (gid - numH) * 2
-        if (pos < 0 || pos + 2 > hmtx.size) return 0
-        return u16r(hmtx, pos).toShort().toInt()
-    }
+    /** The left side bearing of [gid]. Without one, a glyph stands where its points are, so its xMin in [bytes] is the bearing. */
+    private fun leftSideBearing(font: TrueTypeFont, gid: Int, bytes: ByteArray): Int =
+        font.hmtx.leftSideBearing(gid) ?: if (bytes.size < 4) 0 else u16r(bytes, 2).toShort().toInt()
 
     private fun u16r(b: ByteArray, p: Int): Int = ((b[p].toInt() and 0xFF) shl 8) or (b[p + 1].toInt() and 0xFF)
 

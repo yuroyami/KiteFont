@@ -16,12 +16,12 @@ import kotlin.math.roundToInt
 public class CffFont private constructor(
     /** The PostScript name of the program. */
     public val name: String,
-    /** Per-glyph charstring bytes: index = glyph ID. */
-    internal val charStrings: List<ByteArray>,
+    /** The charstring of each glyph, by glyph ID. */
+    internal val charStrings: CffIndex,
     /** Global subroutines, indexable with the Type 2 subr-bias adjustment. */
-    internal val globalSubrs: List<ByteArray>,
+    internal val globalSubrs: CffIndex,
     /** Local subroutines per FontDict (just one for non-CID fonts). */
-    internal val localSubrsPerFd: List<List<ByteArray>>,
+    internal val localSubrsPerFd: List<CffIndex>,
     /** FDSelect[gid] = font-dict index. Empty for non-CID fonts (always index 0). */
     internal val fdSelect: IntArray,
     /** The name of each glyph. Empty for a CID-keyed or a CFF2 program, which has no names. */
@@ -54,8 +54,8 @@ public class CffFont private constructor(
     /** The CIDs of a CID-keyed program in rising order, each once, and the first glyph of each. */
     private val charsetCids: IntArray = IntArray(0),
     private val charsetGids: IntArray = IntArray(0),
-    /** The size of the local subroutines. FontDicts can share them, and they count once. */
-    private val localSubrBytes: Long = 0,
+    /** The size in bytes of the program, which this font keeps. */
+    public val programBytes: Int,
 ) {
 
     /** The bits of a Private DICT the subsetter re-emits (hints are dropped). */
@@ -63,10 +63,7 @@ public class CffFont private constructor(
 
     public val numGlyphs: Int get() = charStrings.size
 
-    /** The size in bytes of the charstrings and subroutines that this font keeps, for the limit of a font cache. */
-    public val programBytes: Int by lazy { (sizeOf(charStrings) + sizeOf(globalSubrs) + localSubrBytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
-
-    private val outlines = BoundedCache<Int, KitePath>()
+    private val outlines = BoundedCache<Int, KitePath> { it.segments.size }
 
     /** The outline of [glyphId] in [unitsPerEm] units an em, or null for a glyph that draws nothing or is broken. */
     public fun outline(glyphId: Int): KitePath? {
@@ -82,9 +79,9 @@ public class CffFont private constructor(
      * of the charstring draws nothing.
      */
     internal fun composedBySeac(glyphId: Int): Boolean {
-        if (isCff2 || charStrings.getOrNull(glyphId)?.isNotEmpty() != true) return false
+        if (isCff2 || glyphId !in charStrings.indices || charStrings.isEmpty(glyphId)) return false
         var found = false
-        runCatching { interpreter(glyphId) { _, _, _, _, _ -> found = true }.interpret() }
+        orNull { interpreter(glyphId) { _, _, _, _, _ -> found = true }.interpret() }
         return found
     }
 
@@ -98,7 +95,7 @@ public class CffFont private constructor(
         fun part(code: Int): KitePath? {
             val name = Encodings.standardEncoding.getOrNull(code and 0xFF) ?: return null
             val gid = glyphIdForName(name).takeIf { it > 0 && it < charStrings.size } ?: return null
-            return runCatching { interpreter(gid).interpret() }.getOrNull()
+            return orNull { interpreter(gid).interpret() }
         }
         part(baseCode)?.let { appendPath(into, it, 0.0, 0.0) }
         part(accentCode)?.let { appendPath(into, it, adx, ady) }
@@ -124,25 +121,27 @@ public class CffFont private constructor(
         val fd = fdOf(glyphId)
         val widths = fdPrivates.getOrNull(fd)
         return CharstringInterpreter(
-            charStrings[glyphId], localSubrsPerFd.getOrNull(fd) ?: emptyList(), globalSubrs,
+            charStrings.bytes, localSubrsPerFd.getOrNull(fd) ?: CffIndex.EMPTY, globalSubrs,
             widths?.defaultWidthX ?: defaultWidthX, widths?.nominalWidthX ?: nominalWidthX,
             seacRenderer = seacRenderer,
             cff2 = isCff2,
             regionCount = { regionCounts.getOrElse(it) { 0 } },
             vsindex = fdVsindex.getOrElse(fd) { 0 },
+            start = charStrings.start(glyphId),
+            end = charStrings.end(glyphId),
         )
     }
 
     /** The outline before the font matrix, in the units of the glyph's own FontDict, or null for a glyph that draws nothing or is broken. */
     public fun programOutline(glyphId: Int): KitePath? {
-        if (glyphId !in charStrings.indices || charStrings[glyphId].isEmpty()) return null
-        return runCatching { interpreter(glyphId, ::seac).interpret() }.getOrNull()?.takeUnless { it.isEmpty() }
+        if (glyphId !in charStrings.indices || charStrings.isEmpty(glyphId)) return null
+        return orNull { interpreter(glyphId, ::seac).interpret() }?.takeUnless { it.isEmpty() }
     }
 
     /** The width that the charstring of [glyphId] gives, in the units of its FontDict. CFF2 has none. */
     public fun programAdvance(glyphId: Int): Double? {
-        if (isCff2 || glyphId !in charStrings.indices || charStrings[glyphId].isEmpty()) return null
-        return runCatching { interpreter(glyphId).also { it.interpret() }.advanceWidth }.getOrNull()
+        if (isCff2 || glyphId !in charStrings.indices || charStrings.isEmpty(glyphId)) return null
+        return orNull { interpreter(glyphId).also { it.interpret() }.advanceWidth }
     }
 
     /** [programAdvance] in [unitsPerEm] units an em, like [outline]. It can differ from the advance in a font file around the program. */
@@ -170,7 +169,8 @@ public class CffFont private constructor(
     public companion object {
 
         /**
-         * Reads a bare CFF program, such as the content of a `CFF ` table.
+         * Reads a bare CFF program, such as the content of a `CFF ` table. The font keeps [bytes], so do not change
+         * the array afterwards.
          *
          * @throws FontFormatException when [bytes] are no CFF program.
          */
@@ -185,8 +185,12 @@ public class CffFont private constructor(
          * @throws FontFormatException when [bytes] are no CFF program.
          */
         @Throws(FontFormatException::class)
-        public fun parse(bytes: ByteArray, unitsPerEm: Int?): CffFont = try {
-            parseProgram(bytes, unitsPerEm)
+        public fun parse(bytes: ByteArray, unitsPerEm: Int?): CffFont = parse(TtfReader(bytes), unitsPerEm)
+
+        /** [parse] for the program that [reader] reads, such as a table inside a font file. */
+        @Throws(FontFormatException::class)
+        internal fun parse(reader: TtfReader, unitsPerEm: Int?): CffFont = try {
+            parseProgram(reader, unitsPerEm)
         } catch (e: FontFormatException) {
             throw e
         } catch (e: RuntimeException) {
@@ -197,8 +201,7 @@ public class CffFont private constructor(
         private fun unitsOf(own: Int?, matrices: List<KiteMatrix?>): Int =
             own ?: matrices.firstNotNullOfOrNull { it }?.let { (1.0 / it.a) }?.takeIf { it in 16.0..16384.0 }?.roundToInt() ?: 1000
 
-        private fun parseProgram(bytes: ByteArray, unitsPerEm: Int?): CffFont {
-            val reader = TtfReader(bytes)
+        private fun parseProgram(reader: TtfReader, unitsPerEm: Int?): CffFont {
             // ── Header ────────────────────────────────────────────────────
             val major = reader.u8()
             reader.u8()  // minor
@@ -244,7 +247,15 @@ public class CffFont private constructor(
             val isCidKeyed = topDict.containsKey(0x0C1E) || topDict.containsKey(0x0C22)
             val charsetOffset = (topDict[15]?.firstOrNull() as? Double)?.toInt() ?: 0
             val glyphNames = Array<String?>(numGlyphs) { null }
-            if (!isCidKeyed) glyphNames[0] = ".notdef"
+            val nameToGid = HashMap<String, Int>()
+            val namedSids = HashSet<Int>()
+            fun name(gid: Int, sid: Int) {
+                val glyphName = stringResolver(sid) ?: return
+                glyphNames[gid] = glyphName
+                // The first glyph of a name counts. Each SID is looked up once.
+                if (namedSids.add(sid) && glyphName !in nameToGid) nameToGid[glyphName] = gid
+            }
+            if (!isCidKeyed) name(0, 0)
             var charsetCids = IntArray(0)
             var charsetGids = IntArray(0)
             if (charsetOffset > 2) {
@@ -253,7 +264,7 @@ public class CffFont private constructor(
                 val sids = readCharset(reader, format, numGlyphs - 1)
                 for ((i, sid) in sids.withIndex()) {
                     val gid = i + 1
-                    if (!isCidKeyed) glyphNames[gid] = stringResolver(sid)
+                    if (!isCidKeyed) name(gid, sid)
                 }
                 if (isCidKeyed) {
                     // Glyphs sorted by CID. When two glyphs share a CID, the first one counts, as in FreeType.
@@ -268,16 +279,12 @@ public class CffFont private constructor(
                 val table = predefinedCharset(charsetOffset)
                 for (gid in 1 until numGlyphs) {
                     val sid = table.getOrNull(gid - 1) ?: continue
-                    glyphNames[gid] = stringResolver(sid)
+                    name(gid, sid)
                 }
-            }
-            val nameToGid = HashMap<String, Int>(numGlyphs)
-            for ((gid, gn) in glyphNames.withIndex()) {
-                if (gn != null && gn !in nameToGid) nameToGid[gn] = gid
             }
             val encodingOffset = (topDict[16]?.firstOrNull() as? Double)?.toInt() ?: 0
             val builtInEncoding = if (isCidKeyed) null else {
-                runCatching { readEncoding(reader, encodingOffset, glyphNames, stringResolver) }.getOrNull()
+                orNull { readEncoding(reader, encodingOffset, glyphNames, stringResolver) }
             }
             // ── Private DICT + Local Subrs (per FontDict for CID-keyed) ───
             val priv = parsePrivateAndFdData(reader, topDict, isCidKeyed, numGlyphs)
@@ -297,7 +304,7 @@ public class CffFont private constructor(
             val units = unitsOf(unitsPerEm, fontMatrices)
             // In a font file, the head table tells the scale, and the matrix of a program with glyph names only its shape, as in FreeType.
             val matrices = if (isCidKeyed || unitsPerEm == null) fontMatrices else fontMatrices.map { m ->
-                m?.takeIf { it.d != 0.0 }?.let { (1.0 / (abs(it.d) * units)).let { s -> KiteMatrix(it.a * s, it.b * s, it.c * s, it.d * s, it.e * s, it.f * s) } }
+                m?.takeIf { it.d != 0.0 }?.let { (1.0 / (abs(it.d) * units)).let { s -> fontMatrixOf(listOf(it.a * s, it.b * s, it.c * s, it.d * s, it.e * s, it.f * s)) } }
             }
 
             return CffFont(
@@ -317,7 +324,7 @@ public class CffFont private constructor(
                 builtInEncoding = builtInEncoding,
                 charsetCids = charsetCids,
                 charsetGids = charsetGids,
-                localSubrBytes = priv.localSubrBytes,
+                programBytes = reader.size,
             )
         }
 
@@ -378,29 +385,15 @@ public class CffFont private constructor(
                 ?: throw FontFormatException("CFF2: missing /FDArray offset")
             reader.seek(fdArrayOffset)
             val fdArray = readIndex(reader, cff2 = true)
-            val locals = ArrayList<List<ByteArray>>(fdArray.size)
+            val locals = ArrayList<CffIndex>(fdArray.size)
             val vsindexes = IntArray(fdArray.size)
-            // FontDicts can share their subroutines, which are read once.
-            val subrsAt = HashMap<Int, List<ByteArray>>()
+            val privates = Privates(reader, cff2 = true)
             val fdMatrices = ArrayList<KiteMatrix?>(fdArray.size)
             for ((i, entry) in fdArray.withIndex()) {
                 val dict = parseDict(entry)
-                val priv = dict[18]
-                var subrs: List<ByteArray> = emptyList()
-                if (priv != null && priv.size >= 2) {
-                    val size = (priv[0] as Double).toInt()
-                    val offset = (priv[1] as Double).toInt()
-                    val privDict = parseDict(reader.slice(offset, size))
-                    vsindexes[i] = (privDict[22]?.firstOrNull() as? Double)?.toInt() ?: 0
-                    val subrsOffset = (privDict[19]?.firstOrNull() as? Double)?.toInt() ?: 0
-                    if (subrsOffset > 0) {
-                        subrs = subrsAt.getOrPut(offset + subrsOffset) {
-                            reader.seek(offset + subrsOffset)
-                            readIndex(reader, cff2 = true)
-                        }
-                    }
-                }
-                locals += subrs
+                val priv = dict[18]?.takeIf { it.size >= 2 }?.let(privates::read)
+                vsindexes[i] = priv?.vsindex ?: 0
+                locals += priv?.subrs ?: CffIndex.EMPTY
                 fdMatrices += fontMatrixOf(dict[0x0C07]?.filterIsInstance<Double>())
             }
             val fdSelectOffset = (topDict[0x0C25]?.firstOrNull() as? Double)?.toInt() ?: 0
@@ -431,7 +424,7 @@ public class CffFont private constructor(
                 fdVsindex = vsindexes,
                 unitsPerEm = units,
                 unitMatrices = fontMatrices.map { unitMatrix(it, units) },
-                localSubrBytes = subrsAt.values.sumOf(::sizeOf),
+                programBytes = reader.size,
             )
         }
 
@@ -456,10 +449,10 @@ public class CffFont private constructor(
         /* ─── INDEX parser (Section 5 of CFF spec) ──────────────────────── */
 
         /** An INDEX: its count is 16 bits in CFF and 32 bits in CFF2. */
-        private fun readIndex(reader: TtfReader, cff2: Boolean = false): List<ByteArray> {
+        private fun readIndex(reader: TtfReader, cff2: Boolean = false): CffIndex {
             val count = if (cff2) reader.u32().toInt() else reader.u16()
             if (count < 0) throw FontFormatException("CFF2: INDEX count out of range")
-            if (count == 0) return emptyList()
+            if (count == 0) return CffIndex.EMPTY
             val offSize = reader.u8()
             // The offset array must fit in what is left, before it is sized by the count: a CFF2
             // INDEX count is 32 bits, so one header asked for gigabytes.
@@ -468,14 +461,14 @@ public class CffFont private constructor(
             }
             val offsets = IntArray(count + 1) { readOffset(reader, offSize) }
             val dataStart = reader.pos() - 1  // offset is relative to byte BEFORE data
-            val result = ArrayList<ByteArray>(count)
-            for (i in 0 until count) {
-                val from = dataStart + offsets[i]
-                val to = dataStart + offsets[i + 1]
-                result.add(reader.slice(from, to - from))
+            val room = reader.size - dataStart
+            for (i in 0..count) {
+                if (offsets[i] !in (if (i == 0) 0 else offsets[i - 1])..room) throw FontFormatException("CFF: INDEX entry $i is not in the program")
             }
             reader.seek(dataStart + offsets[count])
-            return result
+            // From places in the program to places in the bytes around it.
+            for (i in 0..count) offsets[i] += reader.start + dataStart
+            return CffIndex(reader.bytes, offsets)
         }
 
         private fun readOffset(reader: TtfReader, size: Int): Int {
@@ -633,17 +626,50 @@ public class CffFont private constructor(
         /* ─── Private DICT + Local Subrs + FDSelect ────────────────────── */
 
         private data class PrivateData(
-            val localSubrsPerFd: List<List<ByteArray>>,
+            val localSubrsPerFd: List<CffIndex>,
             val defaultWidthX: Double,
             val nominalWidthX: Double,
             val fdSelect: IntArray,
             val fdPrivates: List<FdPrivate>,
             /** Each FontDict's own `FontMatrix`, null where it has none. Empty for a non-CID font. */
             val fdMatrices: List<KiteMatrix?> = emptyList(),
-            val localSubrBytes: Long,
         )
 
-        private fun sizeOf(items: List<ByteArray>): Long = items.sumOf { it.size.toLong() }
+        /** What a Private DICT tells: the widths of CFF, the variation data of CFF2, and the local subroutines. */
+        private class Private(val defaultWidthX: Double, val nominalWidthX: Double, val vsindex: Int, val subrs: CffIndex)
+
+        /**
+         * Reads the Private DICTs of a program. FontDicts can share one, or the subroutines of one, and each is read once.
+         * It limits the work of damaged fonts.
+         */
+        private class Privates(private val reader: TtfReader, private val cff2: Boolean) {
+            private val privateAt = HashMap<Long, Private>()
+            private val subrsAt = HashMap<Int, CffIndex>()
+            private var room = 4L * reader.size + 65_536
+
+            private fun spend(bytes: Int) {
+                room -= bytes
+                if (room < 0) throw FontFormatException("CFF: the Private DICTs are damaged")
+            }
+
+            /** The Private DICT of the size and the offset in [operands]. */
+            fun read(operands: List<Any>): Private {
+                val size = (operands[0] as Double).toInt()
+                val offset = (operands[1] as Double).toInt()
+                return privateAt.getOrPut((offset.toLong() shl 32) or (size.toLong() and 0xFFFFFFFFL)) {
+                    val bytes = reader.slice(offset, size)
+                    spend(size)
+                    val dict = parseDict(bytes)
+                    fun number(operator: Int): Double = (dict[operator]?.firstOrNull() as? Double) ?: 0.0
+                    val subrsOffset = number(19).toInt()
+                    val subrs = if (subrsOffset <= 0) CffIndex.EMPTY else subrsAt.getOrPut(offset + subrsOffset) {
+                        reader.seek(offset + subrsOffset)
+                        readIndex(reader, cff2).also { spend(reader.pos() - offset - subrsOffset) }
+                    }
+                    Private(number(20), number(21), number(22).toInt(), subrs)
+                }
+            }
+        }
 
         private fun parsePrivateAndFdData(
             reader: TtfReader,
@@ -655,55 +681,44 @@ public class CffFont private constructor(
                 val fdArrayOffset = (topDict[0x0C24]?.firstOrNull() as? Double)?.toInt() ?: 0
                 val fdSelectOffset = (topDict[0x0C25]?.firstOrNull() as? Double)?.toInt() ?: 0
                 val fdSelect = if (fdSelectOffset > 0) readFdSelect(reader, fdSelectOffset, numGlyphs) else IntArray(numGlyphs)
-                val locals = mutableListOf<List<ByteArray>>()
+                val locals = mutableListOf<CffIndex>()
                 val fdPrivates = mutableListOf<FdPrivate>()
                 val fdMatrices = mutableListOf<KiteMatrix?>()
                 var defaultW = 0.0; var nominalW = 0.0
-                val subrsAt = HashMap<Int, List<ByteArray>>()
+                val privates = Privates(reader, cff2 = false)
                 if (fdArrayOffset > 0) {
                     reader.seek(fdArrayOffset)
                     val fdArray = readIndex(reader)
                     if (fdArray.size > 256) throw FontFormatException("CFF: ${fdArray.size} FontDicts, where an FDSelect names 256")
                     for (entry in fdArray) {
                         val dict = parseDict(entry)
-                        val (subrs, dW, nW) = readPrivate(reader, dict, subrsAt)
-                        locals.add(subrs)
-                        fdPrivates.add(FdPrivate(dW, nW))
+                        val priv = readPrivate(privates, dict)
+                        locals.add(priv.subrs)
+                        fdPrivates.add(FdPrivate(priv.defaultWidthX, priv.nominalWidthX))
                         fdMatrices.add(fontMatrixOf(dict[0x0C07]?.filterIsInstance<Double>()))
-                        if (defaultW == 0.0) defaultW = dW
-                        if (nominalW == 0.0) nominalW = nW
+                        if (defaultW == 0.0) defaultW = priv.defaultWidthX
+                        if (nominalW == 0.0) nominalW = priv.nominalWidthX
                     }
                 }
-                return PrivateData(locals, defaultW, nominalW, fdSelect, fdPrivates, fdMatrices, subrsAt.values.sumOf(::sizeOf))
+                return PrivateData(locals, defaultW, nominalW, fdSelect, fdPrivates, fdMatrices)
             } else {
-                val (subrs, dW, nW) = readPrivate(reader, topDict, HashMap())
-                return PrivateData(listOf(subrs), dW, nW, IntArray(0), listOf(FdPrivate(dW, nW)), localSubrBytes = sizeOf(subrs))
+                val priv = readPrivate(Privates(reader, cff2 = false), topDict)
+                return PrivateData(
+                    listOf(priv.subrs), priv.defaultWidthX, priv.nominalWidthX, IntArray(0), listOf(FdPrivate(priv.defaultWidthX, priv.nominalWidthX)),
+                )
             }
         }
 
-        /** The subroutines and widths of the Private DICT of [dict]. [subrsAt] holds the subroutines read before, by offset. */
-        private fun readPrivate(reader: TtfReader, dict: Map<Int, List<Any>>, subrsAt: HashMap<Int, List<ByteArray>>): Triple<List<ByteArray>, Double, Double> {
-            val priv = dict[18] ?: return Triple(emptyList(), 0.0, 0.0)
+        /** The Private DICT that [dict] names, or an empty one. */
+        private fun readPrivate(privates: Privates, dict: Map<Int, List<Any>>): Private {
+            val priv = dict[18] ?: return Private(0.0, 0.0, 0, CffIndex.EMPTY)
             if (priv.size < 2) throw FontFormatException("CFF: the Private operator has ${priv.size} operands, not 2")
-            val privSize = (priv[0] as Double).toInt()
-            val privOffset = (priv[1] as Double).toInt()
-            reader.seek(privOffset)
-            val privBytes = reader.slice(privOffset, privSize)
-            reader.seek(privOffset)
-            val privDict = parseDict(privBytes)
-            val defaultW = (privDict[20]?.firstOrNull() as? Double) ?: 0.0
-            val nominalW = (privDict[21]?.firstOrNull() as? Double) ?: 0.0
-            val subrsOffset = (privDict[19]?.firstOrNull() as? Double)?.toInt() ?: 0
-            val locals = if (subrsOffset > 0) subrsAt.getOrPut(privOffset + subrsOffset) {
-                reader.seek(privOffset + subrsOffset)
-                readIndex(reader)
-            } else emptyList()
-            return Triple(locals, defaultW, nominalW)
+            return privates.read(priv)
         }
 
         /** The ranges of an FDSelect rise. Ranges that go back would visit the glyphs again and again. */
         private fun requireRising(firsts: IntArray) {
-            for (i in 1 until firsts.size) if (firsts[i] <= firsts[i - 1]) throw FontFormatException("CFF: FDSelect ranges out of order")
+            for (i in firsts.indices) if (firsts[i] <= (if (i == 0) -1 else firsts[i - 1])) throw FontFormatException("CFF: FDSelect ranges out of order")
         }
 
         private fun readFdSelect(reader: TtfReader, offset: Int, numGlyphs: Int): IntArray {

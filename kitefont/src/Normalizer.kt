@@ -149,9 +149,10 @@ internal object Normalizer {
     /** Moves the characters from [i] to [j] before the one at [at], in all three lists. */
     private fun moveBefore(codes: MutableList<Int>, srcs: MutableList<Int>, classes: MutableList<Int>, at: Int, i: Int, j: Int) {
         for (list in listOf(codes, srcs, classes)) {
+            // In place, so that the text after the marks does not move.
             val moved = list.subList(i, j).toList()
-            list.subList(i, j).clear()
-            list.addAll(at, moved)
+            for (k in i - 1 downTo at) list[k + moved.size] = list[k]
+            for (k in moved.indices) list[at + k] = moved[k]
         }
     }
 

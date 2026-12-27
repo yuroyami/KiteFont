@@ -55,7 +55,8 @@ internal class LineCarets(text: String, private val width: Double, private val r
         val first = firstFrom(cell.start)
         val end = firstFrom(cell.end)
         val count = (first until end).count { !hidden[it] }
-        if (first < end && count == 0) return
+        // The glyph of a hidden character takes no room, but one that starts inside a letter belongs to that letter.
+        if (first < end && count == 0 && starts[first] == cell.start) return
         if (count == 0) {
             // A mark with a glyph of its own belongs to the letter before it.
             val k = first - 1

@@ -19,8 +19,11 @@ public object CffSubsetter {
     /**
      * Subset [cff] to [usedGids] plus `.notdef`. The result draws at the size of the original: it
      * records the units per em in its `FontMatrix` when they are not 1000 (Adobe Technical Note 5176, Table 9).
+     *
+     * [advance] gives the width of a glyph for which [cff] has none, such as every glyph of a CFF2 program. In an OpenType
+     * font, it is the width of the `hmtx` table.
      */
-    public fun subset(cff: CffFont, usedGids: Set<Int>): Subset {
+    public fun subset(cff: CffFont, usedGids: Set<Int>, advance: (Int) -> Double? = { null }): Subset {
         val numGlyphsOrig = cff.numGlyphs
 
         // Closure = used glyphs + .notdef, renumbered densely in ascending order.
@@ -42,8 +45,8 @@ public object CffSubsetter {
         fun widthsOf(fd: Int) = if (redraw) CffFont.FdPrivate(0.0, 0.0) else cff.fdPrivates.getOrElse(fd) { CffFont.FdPrivate(0.0, 0.0) }
         fun drawn(gid: Int): ByteArray {
             val widths = widthsOf(fdOf(gid))
-            val advance = cff.advance(gid)
-            return Cff2Converter.charString(cff.outline(gid), advance?.takeIf { it != widths.defaultWidthX }?.let { it - widths.nominalWidthX })
+            val width = cff.advance(gid) ?: advance(gid)
+            return Cff2Converter.charString(cff.outline(gid), width?.takeIf { it != widths.defaultWidthX }?.let { it - widths.nominalWidthX })
         }
 
         // ── Fixed sections (independent of absolute offsets) ──────────────────
@@ -54,7 +57,7 @@ public object CffSubsetter {
         // font has none of, so it is written from its outline instead, components and all.
         val charStringsIndex = writeIndex(List(n) { i ->
             val old = oldGids[i]
-            if (redraw || cff.composedBySeac(old)) drawn(old) else cff.charStrings.getOrElse(old) { ByteArray(0) }
+            if (redraw || cff.composedBySeac(old)) drawn(old) else if (old in cff.charStrings.indices) cff.charStrings[old] else ByteArray(0)
         })
 
         // Charset format 0: CID for new gid 1..n-1 is the original gid.
@@ -65,28 +68,23 @@ public object CffSubsetter {
 
         val fdselect = buildFdSelect(n) { fdOf(oldGids[it]) }
 
-        // Private DICT + Local Subr INDEX per FontDict.
-        val privBytes = ArrayList<ByteArray>(numFds)
-        val localSubrBytes = ArrayList<ByteArray>(numFds)
-        for (fd in 0 until numFds) {
-            val locals = if (redraw) emptyList() else cff.localSubrsPerFd.getOrElse(fd) { emptyList() }
+        // The Private DICT of each FontDict, and the local subroutines after all of them. FontDicts can share subroutines.
+        fun localsOf(fd: Int): CffIndex = if (redraw) CffIndex.EMPTY else cff.localSubrsPerFd.getOrElse(fd) { CffIndex.EMPTY }
+        val subrIndexes = (0 until numFds).map(::localsOf).filter { it.isNotEmpty() }.distinctBy { it.start(0) }
+        val subrBytes = subrIndexes.map(::writeIndex)
+        val subrAt = HashMap<Int, Int>()
+        /** The Private DICT of [fd] when it stands at [at]. Its size is the same everywhere. */
+        fun private(fd: Int, at: Int): ByteArray {
+            val locals = localsOf(fd)
             val p = widthsOf(fd)
             val widths = ByteArrayBuilder(16).apply {
                 if (p.defaultWidthX != 0.0) { append(dictNumber(p.defaultWidthX)); append(op(20)) }
                 if (p.nominalWidthX != 0.0) { append(dictNumber(p.nominalWidthX)); append(op(21)) }
             }.toByteArray()
-            if (locals.isEmpty()) {
-                privBytes.add(widths)
-                localSubrBytes.add(ByteArray(0))
-            } else {
-                // Subrs offset is relative to the Private DICT start; local subrs follow it.
-                val privSize = widths.size + 6   // + dictInt5(offset)=5 + op(19)=1
-                privBytes.add(ByteArrayBuilder(privSize).apply {
-                    append(widths); append(dictInt5(privSize)); append(op(19))
-                }.toByteArray())
-                localSubrBytes.add(writeIndex(locals))
-            }
+            // The offset of the subroutines counts from the start of the Private DICT.
+            return if (locals.isEmpty()) widths else widths + dictInt5((subrAt[locals.start(0)] ?: 0) - at) + op(19)
         }
+        val privSizes = IntArray(numFds) { private(it, 0).size }
 
         // FontDict INDEX: each FontDict carries only its Private (size, offset). Fixed-size.
         fun fontDict(privSize: Int, privOffset: Int): ByteArray =
@@ -120,18 +118,21 @@ public object CffSubsetter {
         val charsetOffset = pos; pos += charset.size
         val fdSelectOffset = pos; pos += fdselect.size
         val fdArrayOffset = pos
-        val fontDictsSized = (0 until numFds).map { fontDict(privBytes[it].size, 0) }
+        val fontDictsSized = (0 until numFds).map { fontDict(privSizes[it], 0) }
         pos += writeIndex(fontDictsSized).size
         val privateOffsets = IntArray(numFds)
         for (fd in 0 until numFds) {
             privateOffsets[fd] = pos
-            pos += privBytes[fd].size
-            pos += localSubrBytes[fd].size
+            pos += privSizes[fd]
+        }
+        for ((i, index) in subrIndexes.withIndex()) {
+            subrAt[index.start(0)] = pos
+            pos += subrBytes[i].size
         }
 
         // ── Assemble with the real offsets ───────────────────────────────────
         val topDictIndex = writeIndex(listOf(topDict(charsetOffset, charStringsOffset, fdArrayOffset, fdSelectOffset)))
-        val fdArrayIndex = writeIndex((0 until numFds).map { fontDict(privBytes[it].size, privateOffsets[it]) })
+        val fdArrayIndex = writeIndex((0 until numFds).map { fontDict(privSizes[it], privateOffsets[it]) })
 
         val out = ByteArrayBuilder(pos)
         out.append(byteArrayOf(1, 0, 4, 4))            // header: major=1 minor=0 hdrSize=4 offSize=4
@@ -143,10 +144,8 @@ public object CffSubsetter {
         out.append(charset)
         out.append(fdselect)
         out.append(fdArrayIndex)
-        for (fd in 0 until numFds) {
-            out.append(privBytes[fd])
-            out.append(localSubrBytes[fd])
-        }
+        for (fd in 0 until numFds) out.append(private(fd, privateOffsets[fd]))
+        for (bytes in subrBytes) out.append(bytes)
         return Subset(out.toByteArray(), oldToNew)
     }
 

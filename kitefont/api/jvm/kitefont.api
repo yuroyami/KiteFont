@@ -55,11 +55,13 @@ public final class io/github/yuroyami/kitefont/Cff2Converter {
 	public static final field INSTANCE Lio/github/yuroyami/kitefont/Cff2Converter;
 	public final fun charString (Lio/github/yuroyami/kitecanvas/vector/KitePath;Ljava/lang/Double;)[B
 	public static synthetic fun charString$default (Lio/github/yuroyami/kitefont/Cff2Converter;Lio/github/yuroyami/kitecanvas/vector/KitePath;Ljava/lang/Double;ILjava/lang/Object;)[B
+	public final fun cidKeyed (Ljava/lang/String;Ljava/util/List;I)[B
 	public final fun toCff (Lio/github/yuroyami/kitefont/CffFont;)[B
 }
 
 public final class io/github/yuroyami/kitefont/CffFont {
 	public static final field Companion Lio/github/yuroyami/kitefont/CffFont$Companion;
+	public final fun advance (I)Ljava/lang/Double;
 	public final fun getBuiltInEncoding ()Ljava/util/List;
 	public final fun getGlyphNames ()Ljava/util/List;
 	public final fun getName ()Ljava/lang/String;

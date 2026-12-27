@@ -209,10 +209,15 @@ internal class LayoutPlanner(private val scripts: Map<String, Script>, private v
 
     /** The features of [script] and [language], the required one first. A script the font lacks falls back as in HarfBuzz. */
     fun featuresOf(script: String, language: String?): List<Feature> {
-        val s = scriptOf(script) ?: return emptyList()
-        val system = language?.let { s.languages[it] } ?: s.default ?: return emptyList()
+        val system = systemOf(script, language) ?: return emptyList()
         return listOfNotNull(features.getOrNull(system.required)) + system.features.asList().mapNotNull { features.getOrNull(it) }
     }
+
+    /** The feature that a text of [script] and [language] always takes, or null when the font names none. */
+    fun requiredOf(script: String, language: String?): Feature? = systemOf(script, language)?.let { features.getOrNull(it.required) }
+
+    private fun systemOf(script: String, language: String?): LangSys? =
+        scriptOf(script)?.let { s -> language?.let { s.languages[it] } ?: s.default }
 
     /** The lookups of every feature tagged [tag], whatever its script, in order. */
     fun lookupsOf(tag: String): List<Int> = features.filter { it.tag == tag }.flatMap { it.lookups.asList() }.distinct().sorted()

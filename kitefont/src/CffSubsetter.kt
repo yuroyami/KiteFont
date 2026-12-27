@@ -42,7 +42,7 @@ public object CffSubsetter {
         fun widthsOf(fd: Int) = if (redraw) CffFont.FdPrivate(0.0, 0.0) else cff.fdPrivates.getOrElse(fd) { CffFont.FdPrivate(0.0, 0.0) }
         fun drawn(gid: Int): ByteArray {
             val widths = widthsOf(fdOf(gid))
-            val advance = cff.programAdvance(gid)?.let { it * (cff.unitMatrices.getOrNull(cff.fdOf(gid))?.a ?: 1.0) }
+            val advance = cff.advance(gid)
             return Cff2Converter.charString(cff.outline(gid), advance?.takeIf { it != widths.defaultWidthX }?.let { it - widths.nominalWidthX })
         }
 

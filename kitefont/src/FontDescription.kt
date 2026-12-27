@@ -4,16 +4,22 @@ package io.github.yuroyami.kitefont
 internal class FontDescription(name: ByteArray?, private val os2: ByteArray?, private val post: ByteArray?, private val macStyle: Int) {
     private val names = runCatching { read(name) }.getOrDefault(emptyMap())
 
-    /** The typographic names, 16 and 17, come before the names of a family with at most four styles, 1 and 2. */
-    val family: String? = names[16] ?: names[1]
-    val style: String? = names[17] ?: names[2]
+    val family: String? = name(16, 1)
+    val style: String? = name(17, 2)
 
-    val weight: Int = when (val w = u16(os2, 4)) {
-        null -> if (macStyle and 1 != 0) 700 else 400
+    /** The [typographic] name comes before the one of a family with at most four styles, [old], unless only that one is in English. */
+    private fun name(typographic: Int, old: Int): String? {
+        val first = names[typographic] ?: return names[old]?.second
+        val second = names[old]
+        return if (second != null && first.first > LAST_ENGLISH && second.first <= LAST_ENGLISH) second.second else first.second
+    }
+
+    val weight: Int = when (val w = u16(os2, 4) ?: 0) {
         // Some old fonts count from 1 to 9.
         in 1..9 -> w * 100
         in 10..1000 -> w
-        else -> 400
+        // The bold bits of `fsSelection` and of the head table.
+        else -> if (macStyle and 1 != 0 || (u16(os2, 62) ?: 0) and 0x20 != 0) 700 else 400
     }
 
     /** Bit 0 of `fsSelection` is italic, and bit 9 oblique since version 4. */
@@ -33,8 +39,8 @@ internal class FontDescription(name: ByteArray?, private val os2: ByteArray?, pr
 
         fun s16(table: ByteArray?, at: Int): Int? = u16(table, at)?.toShort()?.toInt()
 
-        /** The best text of each of the four names. */
-        fun read(table: ByteArray?): Map<Int, String> {
+        /** The best text of each of the four names, with its rank. */
+        fun read(table: ByteArray?): Map<Int, Pair<Int, String>> {
             val count = u16(table, 2) ?: return emptyMap()
             val storage = u16(table, 4) ?: return emptyMap()
             val best = HashMap<Int, Pair<Int, String>>()
@@ -48,15 +54,18 @@ internal class FontDescription(name: ByteArray?, private val os2: ByteArray?, pr
                 val rank = rank(platform, encoding, u16(table, at + 4)!!)
                 if (rank >= (best[id]?.first ?: NO_RANK)) continue
                 val from = storage + offset
-                val end = from + u16(table, at + 8)!!
-                if (end > table!!.size) continue
+                val length = u16(table, at + 8)!!
+                val end = from + length
+                // No font has a name this long, and a damaged one can list it again and again.
+                if (end > table!!.size || length > 2000) continue
                 val text = (if (platform == 1) macRoman(table, from, end) else utf16(table, from, end)).trim { it <= ' ' }
                 if (text.isNotEmpty()) best[id] = rank to text
             }
-            return best.mapValues { it.value.second }
+            return best
         }
 
         const val NO_RANK = 9
+        const val LAST_ENGLISH = 3
 
         /** American English first, then any other English, then the records of no language, then the rest. */
         fun rank(platform: Int, encoding: Int, language: Int): Int = when (platform) {

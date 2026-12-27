@@ -31,7 +31,8 @@ public object SfntWriter {
         // Pad every table to a 4-byte boundary; remember the true (unpadded) length.
         val data = tags.map { tag ->
             val raw = tables.getValue(tag)
-            if (raw.size % 4 == 0) raw else raw.copyOf((raw.size + 3) and 3.inv())
+            // The caller keeps its own head table, whose checksum field changes here.
+            if (raw.size % 4 == 0 && tag != "head") raw else raw.copyOf((raw.size + 3) and 3.inv())
         }
         val lengths = tags.map { tables.getValue(it).size }
         val headIdx = tags.indexOf("head")

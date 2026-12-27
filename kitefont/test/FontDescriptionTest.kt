@@ -67,6 +67,15 @@ class FontDescriptionTest {
     }
 
     @Test
+    fun an_english_name_comes_before_a_typographic_one_of_another_language() {
+        val japanese = 0x411
+        val font = font(nameTable(windows(1, "Kite"), windows(2, "Bold"), windows(16, "\u51E7", japanese), windows(17, "\u592A", japanese)))
+        assertEquals("Kite" to "Bold", font.familyName to font.styleName)
+        val only = font(nameTable(windows(1, "\u51E7 B", japanese), windows(16, "\u51E7", japanese)))
+        assertEquals("\u51E7", only.familyName)
+    }
+
+    @Test
     fun a_damaged_or_empty_name_counts_as_none() {
         assertNull(font().familyName)
         assertNull(font(bytes(0, 0, 0)).familyName)
@@ -82,6 +91,7 @@ class FontDescriptionTest {
     fun the_weight_and_the_slant() {
         assertEquals(listOf(700, 300, 400, 400, 1000), listOf(700, 3, 0, 1001, 1000).map { font(os2 = os2(weight = it)).weight })
         assertEquals(listOf(400 to false, 700 to false, 400 to true), listOf(0, 1, 2).map { m -> font(macStyle = m).let { it.weight to it.isItalic } })
+        assertEquals(listOf(700, 700), listOf(font(os2 = os2(weight = 0, selection = 0x20)), font(os2 = os2(weight = 5000), macStyle = 1)).map { it.weight })
         assertTrue(font(os2 = os2(selection = 1)).isItalic)
         assertTrue(font(os2 = os2(selection = 0x200)).isItalic)
         assertFalse(font(os2 = os2(selection = 0x200, version = 3)).isItalic, "a reserved bit before version 4")
@@ -101,6 +111,7 @@ class FontDescriptionTest {
     fun the_line_gap() {
         assertEquals(90.0, font(hhea = listOf(900, -200, 90)).lineGap)
         assertEquals(0.0, font(hhea = listOf(900, -200, -90)).lineGap)
+        assertEquals(0.0, font(hhea = listOf(900, -200, 32767)).lineGap, "damage")
         assertEquals(0.0, font(hhea = listOf(0, 0, 90)).lineGap, "the table gives no usable height")
     }
 }

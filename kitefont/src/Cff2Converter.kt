@@ -16,11 +16,17 @@ import kotlin.math.roundToLong
 public object Cff2Converter {
 
     /** [cff2] at its default instance as a CFF program, its glyphs in the same order. */
-    public fun toCff(cff2: CffFont): ByteArray {
-        val n = cff2.numGlyphs.coerceAtLeast(1)
-        val charStrings = List(n) { gid -> charString(cff2.outline(gid)) }
+    public fun toCff(cff2: CffFont): ByteArray =
+        cidKeyed("KiteCff2", List(cff2.numGlyphs.coerceAtLeast(1)) { gid -> charString(cff2.outline(gid)) }, cff2.unitsPerEm)
 
-        val nameIndex = index(listOf("KiteCff2".encodeToByteArray()))
+    /**
+     * A CID-keyed CFF program of the name [name]. It has one glyph for each of the Type 2 [charStrings], which [charString] can
+     * write, with [unitsPerEm] units an em. The CID of each glyph is its glyph id, and glyph 0 is the missing glyph.
+     */
+    public fun cidKeyed(name: String, charStrings: List<ByteArray>, unitsPerEm: Int): ByteArray {
+        require(charStrings.size in 1..0xFFFF && unitsPerEm > 0) { "${charStrings.size} glyphs of $unitsPerEm units an em" }
+        val n = charStrings.size
+        val nameIndex = index(listOf(name.encodeToByteArray()))
         val stringIndex = index(listOf("Adobe".encodeToByteArray(), "Identity".encodeToByteArray()))
         val gsubrIndex = index(emptyList())
         val charStringsIndex = index(charStrings)
@@ -40,7 +46,7 @@ public object Cff2Converter {
         }.toByteArray()
         fun topDict(charsetOff: Int, charStringsOff: Int, fdArrayOff: Int, fdSelectOff: Int): ByteArray = ByteArrayBuilder(48).apply {
             append(dictInt(391)); append(dictInt(392)); append(dictInt(0)); append(op(0x0C1E)) // ROS
-            append(CffSubsetter.fontMatrix(cff2.unitsPerEm))
+            append(CffSubsetter.fontMatrix(unitsPerEm))
             append(dictInt(n)); append(op(0x0C22))                                              // CIDCount
             append(int5(charsetOff)); append(op(15))
             append(int5(charStringsOff)); append(op(17))

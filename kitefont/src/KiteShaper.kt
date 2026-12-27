@@ -507,12 +507,18 @@ public class ShapedLine internal constructor(
      * val path = shaper.shape("office", size = 32.0).outline()
      * ```
      */
-    public fun outline(x: Double = 0.0, baseline: Double = ascent): KitePath = KitePath(
-        glyphs.flatMap { glyph ->
-            val scale = size / glyph.font.unitsPerEm
-            glyph.font.outline(glyph.gid)?.mappedBy(KiteMatrix(scale, 0.0, 0.0, -scale, x + glyph.x, baseline - glyph.y))?.segments.orEmpty()
-        },
-    )
+    public fun outline(x: Double = 0.0, baseline: Double = ascent): KitePath {
+        // The contours of TrueType fonts turn clockwise and those of CFF fonts the other way, so glyphs of both would leave a hole
+        // where they overlap, as joined letters do. In a line of several fonts, all glyphs turn one way.
+        val mixed = glyphs.any { it.font !== glyphs[0].font }
+        return KitePath(
+            glyphs.flatMap { glyph ->
+                val scale = size / glyph.font.unitsPerEm
+                val outline = glyph.font.outline(glyph.gid)?.mappedBy(KiteMatrix(scale, 0.0, 0.0, -scale, x + glyph.x, baseline - glyph.y))
+                (if (mixed && outline != null && outline.turn() > 0) outline.reversed() else outline)?.segments.orEmpty()
+            },
+        )
+    }
 }
 
 /**

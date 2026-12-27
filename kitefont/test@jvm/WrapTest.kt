@@ -59,6 +59,19 @@ class WrapTest {
     }
 
     @Test
+    fun an_invisible_character_gets_no_line_of_its_own() {
+        for (hidden in listOf("\u200E", "\u200B", "\u00AD", "\u200E\u200E")) {
+            assertEquals(listOf("W$hidden", "W"), wrap("W${hidden}W", 60.0))
+            assertEquals(listOf("W$hidden"), wrap("W$hidden", 60.0))
+            assertEquals(listOf("${hidden}W"), wrap("${hidden}W", 60.0))
+            assertEquals(listOf("W", "${hidden}W"), wrap("W ${hidden}W", 60.0))
+        }
+        assertEquals(listOf("\u2067\uD83D\uDE00\u2069", "abc"), wrap("\u2067\uD83D\uDE00\u2069 abc", minOf(width("\uD83D\uDE00") - 1, width("abc"))).let { listOf(it.first(), it.drop(1).joinToString("")) })
+        // A break by the rules stays, also before an invisible character.
+        assertEquals(listOf("one", "\u200Etwo"), wrap("one \u200Etwo", width("two") + 1))
+    }
+
+    @Test
     fun ideographs_break_without_spaces() {
         // No font has them, so each takes the room of the missing glyph.
         val one = width("\u6F22")
@@ -101,7 +114,7 @@ class WrapTest {
                 assertTrue(!inside || line.text.isEmpty() && line.start == text.length || !line.text.startsWith(" ") && line.text.isNotEmpty(), "'$text' at $width: '${line.text}' at ${line.start}")
                 assertTrue(line.start >= at && text.substring(at, line.start).all { it.isWhitespace() }, "'$text' at $width: characters are lost before ${line.start}")
                 assertEquals(line.text, text.substring(line.start, line.start + line.text.length))
-                assertTrue(line.width <= width || GraphemeBreaks.starts(codePoints(line.text)).count { it } <= 2, "'$text': '${line.text}' is ${line.width} of $width")
+                assertTrue(line.width <= width || GraphemeBreaks.starts(codePoints(line.text).filter { !TextShaper.isDefaultIgnorable(it) }.toIntArray()).count { it } <= 2, "'$text': '${line.text}' is ${line.width} of $width")
                 at = line.start + line.text.length
             }
             assertTrue(text.substring(at).all { it.isWhitespace() }, "'$text' at $width")

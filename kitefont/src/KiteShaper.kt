@@ -95,8 +95,22 @@ public class KiteShaper(fonts: List<KiteFont>) {
         val nextLetter = IntArray(cps.size + 1) { cps.size }
         for (i in cps.size - 1 downTo 0) {
             nextBreak[i] = if (i + 1 < cps.size && letters[i + 1] && breaks[i + 1].toInt() != LineBreaks.NONE) i + 1 else nextBreak[i + 1]
-            nextLetter[i] = if (letters[i + 1]) i + 1 else nextLetter[i + 1]
         }
+        // The first character from each index on that can draw something.
+        val nextDrawn = IntArray(cps.size + 1) { cps.size }
+        for (i in cps.size - 1 downTo 0) nextDrawn[i] = if (TextShaper.isDefaultIgnorable(cps[i])) nextDrawn[i + 1] else i
+        // Invisible characters get no line of their own. They stay with the letter before them, or else with the one after.
+        val cuts = letters.copyOf()
+        var k = 0
+        while (k < cps.size) {
+            val drawn = nextDrawn[k]
+            if (!letters[k] || drawn == k) { k++; continue }
+            val alone = k == 0 || isBreakingSpace(cps[k - 1]) || LineBreaks.isNewline(cps[k - 1])
+            for (i in k + 1 until drawn) cuts[i] = false
+            if (!alone) cuts[k] = false else if (drawn < cps.size && !isBreakingSpace(cps[drawn]) && !LineBreaks.isNewline(cps[drawn])) cuts[drawn] = false
+            k = drawn
+        }
+        for (i in cps.size - 1 downTo 0) nextLetter[i] = if (i + 1 == cps.size || cuts[i + 1]) i + 1 else nextLetter[i + 1]
         // The end of the text before each index without the spaces at its end.
         val solid = IntArray(cps.size + 1)
         for (i in cps.indices) solid[i + 1] = if (isBreakingSpace(cps[i])) solid[i] else i + 1
@@ -107,7 +121,7 @@ public class KiteShaper(fonts: List<KiteFont>) {
             while (end < cps.size && !LineBreaks.isNewline(cps[end])) end++
             val before = widths(paragraph, start, end, size, letters)
             var from = start
-            do from = addLine(paragraph, from, start, end, before, nextBreak, nextLetter, solid, size, width, out) while (from < end)
+            do from = addLine(paragraph, from, start, end, before, nextBreak, nextLetter, nextDrawn, solid, size, width, out) while (from < end)
             if (end == cps.size) return
             start = end + 1
         }
@@ -116,10 +130,12 @@ public class KiteShaper(fonts: List<KiteFont>) {
     /**
      * Adds the line that starts at [from] to [out], and gives the start of the next one, or [end]. [before] holds the width of the
      * text from [first] to each character, when it is shaped as one line. A line that is cut out of it can differ a little,
-     * so each line is measured again. [solid] is the end of the text before each index without the spaces at its end.
+     * so each line is measured again. [solid] is the end of the text before each index without the spaces at its end,
+     * and [nextDrawn] the first character from each index on that is not invisible.
      */
     private fun addLine(
-        paragraph: Paragraph, from: Int, first: Int, end: Int, before: DoubleArray, nextBreak: IntArray, nextLetter: IntArray, solid: IntArray,
+        paragraph: Paragraph, from: Int, first: Int, end: Int, before: DoubleArray, nextBreak: IntArray, nextLetter: IntArray,
+        nextDrawn: IntArray, solid: IntArray,
         size: Double, width: Double, out: MutableList<ShapedLine>,
     ): Int {
         fun trimmed(to: Int) = maxOf(from, solid[to])
@@ -133,6 +149,7 @@ public class KiteShaper(fonts: List<KiteFont>) {
             var to = from
             while (to < end) {
                 to = minOf(next[to], end)
+                if (to < end && to <= nextDrawn[from]) continue
                 // Half an em is more than the kerning and the joins at the ends of a line can change.
                 if (before[trimmed(to) - first] - before[from - first] > width + size / 2) break
                 places += to
@@ -175,9 +192,9 @@ public class KiteShaper(fonts: List<KiteFont>) {
         while (start < clusters.size) {
             var end = start + 1
             while (end < clusters.size && clusters[end].isNaN()) end++
-            val count = maxOf(1, (start until end).count { letters[from + it] })
-            val share = if (clusters[start].isNaN()) 0.0 else clusters[start] / count
-            for (i in start until end) out[i + 1] = out[i] + if (letters[from + i] || count == 1 && i == start) share else 0.0
+            val count = (start until end).count { letters[from + it] }
+            val whole = if (clusters[start].isNaN()) 0.0 else clusters[start]
+            for (i in start until end) out[i + 1] = out[i] + if (letters[from + i]) whole / count else if (count == 0 && i == start) whole else 0.0
             start = end
         }
         return out
